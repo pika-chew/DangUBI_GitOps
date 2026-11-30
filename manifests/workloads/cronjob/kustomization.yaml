@@ -41,5 +41,5 @@ patches:
 images:
   - name: dangubi-cronjob
     newName: ghcr.io/pika-chew/dangubi-cronjob
-    newTag: "aa4938b"
-    digest: sha256:a0c1262477029f9a78d31a052a279dbc2712f93bb4d11b2a78bd31826c6fa2ed
+    newTag: "37230e0"
+    digest: sha256:000135858da9350a7621024cc2de09c9f092ac0faaf5bc812c5b74d016904b64
