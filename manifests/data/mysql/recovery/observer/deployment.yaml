@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql-recovery-observer
+spec:
+  replicas: 1
+  # 배포 업데이트 중에는 기존 감시 Pod를 내린 뒤 새 감시 Pod를 띄운다.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mysql-recovery-observer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mysql-recovery-observer
+    spec:
+      serviceAccountName: mysql-recovery-observer
+      # API 조회와 로그 출력에 루트 권한이 필요하지 않다.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: observer
+          image: docker.io/library/python:3.12.16-alpine3.24
+          command: [python3, -B, -u, /app/observe.py]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: script
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            # Kustomize가 스크립트 내용에 따라 생성한 ConfigMap 이름으로 바꾼다.
+            name: mysql-recovery-observer
