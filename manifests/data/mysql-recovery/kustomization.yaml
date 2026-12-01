@@ -1,0 +1,256 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../mysql
+  - activation.yaml
+  - admission.yaml
+patches:
+  - path: release-pvcs.yaml
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: mysql-recovery-observer
+        annotations:
+          argocd.argoproj.io/sync-wave: "1"
+      spec:
+        template:
+          spec:
+            containers:
+              - name: observer
+                env:
+                  - name: MYSQL_RECOVERY_ACTIVE
+                    value: "true"
+                volumeMounts:
+                  - name: executor
+                    mountPath: /recovery
+                    readOnly: true
+            volumes:
+              - name: executor
+                configMap:
+                  name: mysql-recovery-executor
+configMapGenerator:
+  - name: mysql-recovery-executor
+    namespace: dangubi-data
+    literals:
+      - |
+        executor.py=import json
+        import logging
+        from datetime import datetime, timezone
+        from urllib.error import HTTPError
+        from uuid import uuid4
+
+        from preflight import (DRIVER, MEMBERS, NAMESPACE, WORKERS, assess_recovery,
+                               has_writable_quorum, online_members, ready)
+
+
+        CORE = f"/api/v1/namespaces/{NAMESPACE}"
+        CLAIMS = f"{CORE}/persistentvolumeclaims"
+        STATE = f"{CORE}/configmaps/mysql-recovery-operation"
+        APPROVAL = f"{CORE}/configmaps/mysql-recovery-approval"
+        RECOVERY_ANNOTATION = "dangubi.io/mysql-recovery"
+
+
+        def claim_object(name, storage_class, storage, modes, volume_mode):
+            return {
+                "apiVersion": "v1", "kind": "PersistentVolumeClaim",
+                "metadata": {"name": name, "namespace": NAMESPACE},
+                "spec": {"storageClassName": storage_class, "accessModes": modes,
+                         "resources": {"requests": {"storage": storage}}, "volumeMode": volume_mode},
+            }
+
+
+        def approval_valid(approval):
+            try:
+                expires = datetime.fromisoformat(approval["expiresAt"].replace("Z", "+00:00"))
+                return (approval["member"] in MEMBERS and approval["sourceNode"] in WORKERS
+                        and bool(approval["podUID"] and approval["claimUID"])
+                        and expires > datetime.now(timezone.utc))
+            except (KeyError, TypeError, ValueError):
+                return False
+
+
+        class RecoveryExecutor:
+            def __init__(self, api):
+                self.api = api
+                self.reported = set()
+
+            def read(self, path):
+                return self.api("GET", path)
+
+            def set_state(self, slot, data):
+                # resourceVersion으로 같은 장애를 두 컨트롤러가 동시에 시작하지 못하게 한다.
+                self.api("PATCH", STATE, [
+                    {"op": "test", "path": "/metadata/resourceVersion", "value": slot["metadata"]["resourceVersion"]},
+                    {"op": "add", "path": "/data", "value": data},
+                ])
+                self.reported.clear()
+                logging.info("mysql-recovery member=%s phase=%s", data.get("member"), data.get("phase", "idle"))
+
+            def report(self, member, reason):
+                key = (member, reason)
+                if key not in self.reported:
+                    self.reported.add(key)
+                    logging.info("mysql-recovery member=%s %s", member, reason)
+
+            def guard_ready(self, operation):
+                # 실제 PVC를 만들지 않는 요청으로 API 서버가 현재 복구 상태를 읽었는지 확인한다.
+                probe = claim_object(f"mysql-recovery-probe-{operation['operation']}",
+                                     operation["storageClass"], "1Gi", ["ReadWriteOnce"], "Filesystem")
+                try:
+                    self.api("POST", CLAIMS, probe, {"dryRun": "All"})
+                except HTTPError as error:
+                    expected = f"MySQL recovery guard {operation['operation']} {operation['phase']}: PVC creation denied"
+                    return error.code in {403, 422} and expected in json.load(error).get("message", "")
+                return False
+
+            def retained(self, claim):
+                volume = claim.get("spec", {}).get("volumeName")
+                if not volume:
+                    return False
+                pv = self.read(f"/api/v1/persistentvolumes/{volume}") or {}
+                spec = pv.get("spec", {})
+                reference = spec.get("claimRef") or {}
+                return (not pv.get("metadata", {}).get("deletionTimestamp")
+                        and spec.get("persistentVolumeReclaimPolicy") == "Retain"
+                        and spec.get("csi", {}).get("driver") == DRIVER
+                        and reference.get("namespace") == NAMESPACE
+                        and reference.get("name") == claim["metadata"]["name"]
+                        and reference.get("uid") == claim["metadata"]["uid"])
+
+            def begin(self, slot, member, uid, source, approved_claim="", expires=""):
+                assessment = assess_recovery(member, uid, source, self.read, bool(approved_claim))
+                if not assessment.target:
+                    self.report(member, assessment.message)
+                    return assessment.message == "member-rejoined"
+                claim = self.read(f"{CLAIMS}/datadir-{member}")
+                if not claim or not self.retained(claim):
+                    self.report(member, "recovery-blocked reason=source-pv-not-retained")
+                    return False
+                if approved_claim and claim["metadata"]["uid"] != approved_claim:
+                    self.report(member, "recovery-blocked reason=approval-claim-changed")
+                    return False
+                spec = claim["spec"]
+                # 디스크 정책과 용량을 먼저 저장한다. 이전 PVC가 지워진 뒤에도 재시도할 수 있다.
+                self.set_state(slot, {
+                    "operation": uuid4().hex, "phase": "holding", "member": member,
+                    "podUID": uid, "sourceNode": source, "claimUID": claim["metadata"]["uid"],
+                    "targetNode": assessment.target, "storageClass": assessment.storage_class,
+                    "storage": spec["resources"]["requests"]["storage"],
+                    "accessModes": json.dumps(spec["accessModes"]), "volumeMode": spec.get("volumeMode", "Filesystem"),
+                    "expiresAt": expires,
+                })
+                return True
+
+            def progress(self, slot, operation):
+                member, phase = operation["member"], operation["phase"]
+                claim_name = f"datadir-{member}"
+                claim_path, pod_path = f"{CLAIMS}/{claim_name}", f"{CORE}/pods/{member}"
+                claim, pod = self.read(claim_path), self.read(pod_path)
+                if phase in {"holding", "deleting"}:
+                    self.retire(slot, operation, claim, pod, claim_path, pod_path)
+                    return
+
+                if claim and (claim["metadata"].get("annotations", {}).get(RECOVERY_ANNOTATION) != operation["operation"]
+                              or claim["spec"].get("storageClassName") != operation["storageClass"]):
+                    self.report(member, "recovery-blocked reason=unexpected-replacement-claim")
+                    return
+                if phase == "creating":
+                    if not claim:
+                        replacement = claim_object(claim_name, operation["storageClass"], operation["storage"],
+                                                   json.loads(operation["accessModes"]), operation["volumeMode"])
+                        replacement["metadata"]["annotations"] = {RECOVERY_ANNOTATION: operation["operation"]}
+                        self.api("POST", CLAIMS, replacement)
+                    # WaitForFirstConsumer PVC가 만들어지면 Pod 배치를 풀어 CSI가 볼륨을 생성하도록 한다.
+                    self.set_state(slot, dict(operation, phase="waiting"))
+                elif phase == "waiting" and not claim:
+                    if not pod or not pod.get("spec", {}).get("nodeName"):
+                        self.set_state(slot, dict(operation, phase="creating"))
+                    else:
+                        self.report(member, "recovery-blocked reason=scheduled-pod-without-claim")
+                elif (phase == "waiting" and claim and claim.get("status", {}).get("phase") == "Bound"
+                      and ready(pod) and pod.get("spec", {}).get("nodeName") == operation["targetNode"]
+                      and has_writable_quorum(online_members(), MEMBERS)):
+                    logging.info("mysql-recovery member=%s target=%s recovery-complete", member, operation["targetNode"])
+                    self.set_state(slot, {})
+
+            def retire(self, slot, operation, claim, pod, claim_path, pod_path):
+                member, phase = operation["member"], operation["phase"]
+                if not self.guard_ready(operation):
+                    self.report(member, "recovery-blocked reason=admission-guard-not-ready")
+                    return
+                if not claim:
+                    if phase == "deleting":
+                        self.set_state(slot, dict(operation, phase="creating"))
+                    return
+                if claim["metadata"]["uid"] != operation["claimUID"]:
+                    self.report(member, "recovery-blocked reason=source-claim-changed")
+                    return
+                if claim["metadata"].get("deletionTimestamp"):
+                    if pod and pod.get("spec", {}).get("nodeName"):
+                        self.report(member, "recovery-blocked reason=terminating-claim-in-use")
+                    return
+                spec = claim["spec"]
+                if (spec["resources"]["requests"]["storage"] != operation["storage"]
+                        or spec["accessModes"] != json.loads(operation["accessModes"])
+                        or spec.get("volumeMode", "Filesystem") != operation["volumeMode"]):
+                    self.report(member, "recovery-blocked reason=source-claim-spec-changed")
+                    return
+
+                if phase == "holding" and operation["expiresAt"] and not approval_valid(operation):
+                    self.set_state(slot, {})
+                    return
+                assessment = assess_recovery(member, operation["podUID"], operation["sourceNode"], self.read,
+                                             bool(operation["expiresAt"]))
+                if assessment.message in {"member-rejoined", "preflight-blocked reason=replacement-already-scheduled"}:
+                    if phase == "holding":
+                        self.set_state(slot, {})
+                    else:
+                        self.report(member, "recovery-blocked reason=replacement-scheduled-during-deletion")
+                    return
+                if assessment.target != operation["targetNode"] or not self.retained(claim):
+                    self.report(member, "recovery-blocked reason=preflight-or-retain-check")
+                    return
+                # 상태 조회와 SQL 확인 도중 같은 이름의 새 Pod가 만들어졌을 수 있다.
+                pod = self.read(pod_path)
+                if pod and pod["metadata"]["uid"] == operation["podUID"]:
+                    if phase == "holding" and operation["expiresAt"]:
+                        # 격리 근거가 있는 기존 UID만 정리한다. MySQL Operator finalizer는 유지한다.
+                        self.api("DELETE", pod_path, {
+                            "apiVersion": "v1", "kind": "DeleteOptions", "gracePeriodSeconds": 0,
+                            "preconditions": {"uid": operation["podUID"]},
+                        })
+                    return
+                if pod and pod.get("spec", {}).get("nodeName"):
+                    if phase == "holding":
+                        self.set_state(slot, {})
+                    else:
+                        self.report(member, "recovery-blocked reason=replacement-scheduled-during-deletion")
+                    return
+                if phase == "holding":
+                    self.set_state(slot, dict(operation, phase="deleting"))
+                    return
+                self.api("DELETE", claim_path, {"apiVersion": "v1", "kind": "DeleteOptions", "preconditions": {
+                    "uid": operation["claimUID"], "resourceVersion": claim["metadata"]["resourceVersion"],
+                }})
+
+            def tick(self, pending):
+                try:
+                    slot = self.read(STATE)
+                    operation = slot.get("data") or {}
+                    if operation:
+                        self.progress(slot, operation)
+                        return
+                    approval = self.read(APPROVAL) or {}
+                    approval = approval.get("data") or {}
+                    if approval_valid(approval):
+                        if self.begin(slot, approval["member"], approval["podUID"], approval["sourceNode"],
+                                      approval["claimUID"], approval["expiresAt"]):
+                            pending.pop(approval["member"], None)
+                            return
+                    for member, (uid, source) in tuple(pending.items()):
+                        if self.begin(slot, member, uid, source):
+                            pending.pop(member)
+                            return
+                except Exception as error:
+                    self.report("controller", f"recovery-retry error={type(error).__name__}")

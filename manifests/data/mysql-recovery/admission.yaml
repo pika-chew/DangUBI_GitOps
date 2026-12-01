@@ -1,0 +1,90 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: dangubi-mysql-recovery
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  failurePolicy: Fail
+  paramKind:
+    apiVersion: v1
+    kind: ConfigMap
+  matchConstraints:
+    matchPolicy: Exact
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [pods, pods/binding, persistentvolumeclaims]
+        scope: Namespaced
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [DELETE]
+        resources: [pods, persistentvolumeclaims]
+        scope: Namespaced
+  matchConditions:
+    - name: mysql-recovery-resources
+      expression: >-
+        request.namespace == 'dangubi-data' && (request.operation == 'DELETE' ?
+          request.userInfo.username == 'system:serviceaccount:dangubi-data:mysql-recovery-observer' : (
+          (request.resource.resource == 'pods' && object.metadata.name in
+            ['dangubi-mysql-0', 'dangubi-mysql-1', 'dangubi-mysql-2']) ||
+          (request.resource.resource == 'persistentvolumeclaims' && (
+            object.metadata.name in ['datadir-dangubi-mysql-0', 'datadir-dangubi-mysql-1', 'datadir-dangubi-mysql-2'] ||
+            request.userInfo.username == 'system:serviceaccount:dangubi-data:mysql-recovery-observer'))))
+  variables:
+    - name: operation
+      expression: 'has(params.data) && "operation" in params.data ? params.data.operation : ""'
+    - name: phase
+      expression: 'has(params.data) && "phase" in params.data ? params.data.phase : ""'
+    - name: member
+      expression: 'has(params.data) && "member" in params.data ? params.data.member : ""'
+    - name: storageClass
+      expression: 'has(params.data) && "storageClass" in params.data ? params.data.storageClass : ""'
+    - name: executor
+      expression: "request.userInfo.username == 'system:serviceaccount:dangubi-data:mysql-recovery-observer'"
+  validations:
+    # PVC 교체 중에는 StatefulSet 재생성과 이미 생성된 Pending Pod의 스케줄링을 막는다.
+    - expression: >-
+        request.operation != 'CREATE' || request.resource.resource != 'pods' || object.metadata.name != variables.member ||
+        !(variables.phase in ['holding', 'deleting', 'creating'])
+      message: MySQL recovery is holding this member until its replacement PVC exists
+    # 공유 템플릿의 cinder-retain과 복구 중 다른 주체가 만드는 PVC를 막는다.
+    - expression: >-
+        request.operation != 'CREATE' || request.resource.resource != 'persistentvolumeclaims' ||
+        (has(object.spec.storageClassName) && object.spec.storageClassName in
+          ['cinder-mysql-cmp1', 'cinder-mysql-ctl1', 'cinder-mysql-ctl2', 'cinder-mysql-ctl3'] &&
+          (variables.executor ?
+            (variables.operation != '' && variables.phase == 'creating' &&
+             object.metadata.name == 'datadir-' + variables.member &&
+             object.spec.storageClassName == variables.storageClass &&
+             has(object.metadata.annotations) && 'dangubi.io/mysql-recovery' in object.metadata.annotations &&
+             object.metadata.annotations['dangubi.io/mysql-recovery'] == variables.operation) :
+            (variables.operation == '' || object.metadata.name != 'datadir-' + variables.member)))
+      messageExpression: "'MySQL recovery guard ' + variables.operation + ' ' + variables.phase + ': PVC creation denied'"
+    # 상태 전환 뒤 도착한 오래된 삭제 요청과 이름이 같은 새 Pod/PVC의 삭제를 막는다.
+    - expression: >-
+        request.operation != 'DELETE' || (variables.operation != '' && (
+          (request.resource.resource == 'persistentvolumeclaims' && variables.phase == 'deleting' &&
+           oldObject.metadata.name == 'datadir-' + variables.member && oldObject.metadata.uid == params.data.claimUID) ||
+          (request.resource.resource == 'pods' && variables.phase == 'holding' && params.data.expiresAt != '' &&
+           oldObject.metadata.name == variables.member && oldObject.metadata.uid == params.data.podUID)))
+      message: MySQL recovery deletion is outside the recorded operation
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: dangubi-mysql-recovery
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  policyName: dangubi-mysql-recovery
+  paramRef:
+    name: mysql-recovery-operation
+    namespace: dangubi-data
+    parameterNotFoundAction: Deny
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: dangubi-data

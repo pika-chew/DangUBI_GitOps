@@ -13,7 +13,9 @@ configMapGenerator:
         observe.py=import http.client
         import json
         import logging
+        import os
         import ssl
+        import sys
         import time
         from pathlib import Path
         from queue import Empty, SimpleQueue
@@ -100,20 +102,27 @@ configMapGenerator:
                     self.running_container = None
 
 
-        def request(context, parameters, url=PODS_URL, timeout=35):
+        def request(context, parameters, url=PODS_URL, timeout=35, method="GET", body=None):
             # 자동으로 갱신되는 ServiceAccount 토큰을 요청할 때마다 다시 읽는다.
             token = (SERVICE_ACCOUNT / "token").read_text().strip()
-            return urlopen(Request(f"{url}?{urlencode(parameters)}" if parameters else url, headers={
+            headers = {
                 "Authorization": f"Bearer {token}", "Accept": "application/json",
-            }), context=context, timeout=timeout)
+            }
+            data = None
+            if body is not None:
+                headers["Content-Type"] = "application/json-patch+json" if method == "PATCH" else "application/json"
+                data = json.dumps(body).encode()
+            return urlopen(Request(f"{url}?{urlencode(parameters)}" if parameters else url,
+                                   data=data, headers=headers, method=method), context=context, timeout=timeout)
 
 
-        def read_resource(context, path):
+        def api_resource(context, method, path, body=None, query=None):
             try:
-                with request(context, {}, f"{API_URL}{path}", timeout=5) as response:
+                with request(context, query or {}, f"{API_URL}{path}", timeout=5,
+                             method=method, body=body) as response:
                     return json.load(response)
             except HTTPError as error:
-                if error.code == 404:
+                if error.code == 404 and method == "GET":
                     return None
                 raise
 
@@ -170,9 +179,18 @@ configMapGenerator:
         def run_preflight(context, events):
             pending = {}
             previous = {}
+            def api(method, path, body=None, query=None):
+                return api_resource(context, method, path, body, query)
+
+            executor = None
+            if os.environ.get("MYSQL_RECOVERY_ACTIVE") == "true":
+                sys.path.insert(0, "/recovery")
+                from executor import RecoveryExecutor
+                executor = RecoveryExecutor(api)
+
             while True:
                 try:
-                    event = events.get(timeout=5 if pending else None)
+                    event = events.get(timeout=5 if pending or executor else None)
                 except Empty:
                     event = None
                 if isinstance(event, Exception):
@@ -182,9 +200,12 @@ configMapGenerator:
                     pending[member] = (uid, node)
                     previous.pop(member, None)
 
+                if executor:
+                    executor.tick(pending)
+                    continue
                 for member, (uid, node) in tuple(pending.items()):
                     try:
-                        result = assess_recovery(member, uid, node, lambda path: read_resource(context, path))
+                        result = assess_recovery(member, uid, node, lambda path: api("GET", path)).message
                     except Exception as error:
                         # SQL 예외 메시지에는 접속 정보가 포함될 수 있으므로 오류 종류만 기록한다.
                         result = f"preflight-unavailable error={type(error).__name__}"
@@ -211,6 +232,7 @@ configMapGenerator:
         import os
         import subprocess
         from pathlib import Path
+        from typing import NamedTuple
         from urllib.parse import urlencode
         from urllib.request import urlopen
 
@@ -228,6 +250,12 @@ configMapGenerator:
         CREDENTIALS = Path("/var/run/mysql-recovery")
         # 기존 OpenStack Exporter의 60초 수집 주기 두 번까지 허용한다.
         MAX_CINDER_SAMPLE_AGE = 120
+
+
+        class Assessment(NamedTuple):
+            message: str
+            target: str = ""
+            storage_class: str = ""
 
 
         def query_online_members():
@@ -263,8 +291,9 @@ configMapGenerator:
             member_ids = {row[0] for row in rows if row[0]}
             primaries = [row for row in rows if row[2] == "PRIMARY"]
             secondaries = [row for row in rows if row[2] == "SECONDARY"]
-            return (len(rows) == 2 and hosts == set(survivors) and len(member_ids) == 2
-                    and len(primaries) == len(secondaries) == 1 and primaries[0][3] == 1)
+            expected = len(survivors)
+            return (len(rows) == len(member_ids) == expected and hosts == set(survivors)
+                    and len(primaries) == 1 and len(secondaries) == expected - 1 and primaries[0][3] == 1)
 
 
         def ready(obj):
@@ -318,42 +347,45 @@ configMapGenerator:
                     ])
 
 
-        def assess_recovery(member, uid, source, read):
+        def assess_recovery(member, uid, source, read, operator_confirmed=False):
             if member not in MEMBERS or source not in WORKERS:
-                return "preflight-blocked reason=unknown-source"
+                return Assessment("preflight-blocked reason=unknown-source")
             pods_path = f"/api/v1/namespaces/{NAMESPACE}/pods"
             current = read(f"{pods_path}/{member}")
             if current:
                 if current["metadata"].get("uid") != uid:
                     if ready(current) and current["status"].get("phase") == "Running":
-                        return "member-rejoined"
+                        return Assessment("member-rejoined")
                     if current.get("spec", {}).get("nodeName"):
-                        return "preflight-blocked reason=replacement-already-scheduled"
-                elif current.get("status", {}).get("phase") not in {"Failed", "Succeeded"}:
-                    return "preflight-blocked reason=source-still-present"
+                        return Assessment("preflight-blocked reason=replacement-already-scheduled")
+                elif (current.get("spec", {}).get("nodeName") != source
+                      or (not operator_confirmed
+                          and current.get("status", {}).get("phase") not in {"Failed", "Succeeded"})):
+                    return Assessment("preflight-blocked reason=source-still-present")
 
             survivors = [name for name in MEMBERS if name != member]
             survivor_pods = [read(f"{pods_path}/{name}") for name in survivors]
             if not all(ready(pod) for pod in survivor_pods):
-                return "preflight-blocked reason=survivors-not-ready"
+                return Assessment("preflight-blocked reason=survivors-not-ready")
             occupied = {pod.get("spec", {}).get("nodeName") for pod in survivor_pods}
             if len(occupied) != 2 or not occupied.issubset(WORKERS) or source in occupied:
-                return "preflight-blocked reason=unexpected-placement"
+                return Assessment("preflight-blocked reason=unexpected-placement")
 
             claim = read(f"/api/v1/namespaces/{NAMESPACE}/persistentvolumeclaims/datadir-{member}")
             # 운영의 기존 cinder-retain PVC는 호스트별 배치 전환을 마친 뒤에만 복구 대상으로 평가한다.
             if (not claim or claim["metadata"].get("deletionTimestamp")
                     or claim.get("status", {}).get("phase") != "Bound"
                     or claim["spec"].get("storageClassName") != f"cinder-mysql-{WORKERS[source]}"):
-                return "preflight-blocked reason=source-claim-not-ready"
+                return Assessment("preflight-blocked reason=source-claim-not-ready")
 
             target, = WORKERS.keys() - occupied - {source}
             host = WORKERS[target]
             if not worker_storage_ready(read, target, host):
-                return "preflight-blocked reason=target-worker-or-storageclass"
+                return Assessment("preflight-blocked reason=target-worker-or-storageclass")
             required_gib = parse_quantity(claim["spec"]["resources"]["requests"]["storage"]) / (1024 ** 3)
             if not cinder_ready(host, required_gib):
-                return "preflight-blocked reason=target-cinder-state-or-capacity"
+                return Assessment("preflight-blocked reason=target-cinder-state-or-capacity")
             if not has_writable_quorum(online_members(), survivors):
-                return "preflight-blocked reason=mysql-writable-quorum"
-            return f"preflight-ready target={target} storage-class=cinder-mysql-{host}"
+                return Assessment("preflight-blocked reason=mysql-writable-quorum")
+            storage_class = f"cinder-mysql-{host}"
+            return Assessment(f"preflight-ready target={target} storage-class={storage_class}", target, storage_class)
