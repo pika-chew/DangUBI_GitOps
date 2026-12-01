@@ -16,17 +16,28 @@ spec:
         app.kubernetes.io/name: mysql-recovery-observer
     spec:
       serviceAccountName: mysql-recovery-observer
-      # API 조회와 로그 출력에 루트 권한이 필요하지 않다.
+      # MySQL Operator 이미지의 비루트 사용자로 조회 스크립트를 실행한다.
       securityContext:
         runAsNonRoot: true
-        runAsUser: 65532
-        runAsGroup: 65532
+        runAsUser: 2
+        runAsGroup: 2
+        fsGroup: 2
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: observer
-          image: docker.io/library/python:3.12.16-alpine3.24
-          command: [python3, -B, -u, /app/observe.py]
+          image: container-registry.oracle.com/mysql/community-operator:26.10.0-2.3.1
+          command: [mysqlsh, --no-wizard, --py, --execute]
+          args:
+            - 'import sys; from runpy import run_path; sys.path.insert(0, "/app"); run_path("/app/observe.py", run_name="__main__")'
+          env:
+            # MySQL Shell의 임시 파일을 격리하고 비밀번호 저장을 끈다.
+            - name: MYSQLSH_USER_CONFIG_HOME
+              value: /tmp/mysqlsh
+            - name: MYSQLSH_CREDENTIAL_STORE_SAVE_PASSWORDS
+              value: never
+            - name: MYSQL_RECOVERY_PROMETHEUS_URL
+              value: http://10.20.0.140:9090
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -35,15 +46,32 @@ spec:
           resources:
             requests:
               cpu: 25m
-              memory: 32Mi
+              memory: 128Mi
             limits:
-              memory: 64Mi
+              memory: 256Mi
           volumeMounts:
             - name: script
               mountPath: /app
               readOnly: true
+            - name: mysql-credentials
+              mountPath: /var/run/mysql-recovery
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
       volumes:
         - name: script
           configMap:
             # Kustomize가 스크립트 내용에 따라 생성한 ConfigMap 이름으로 바꾼다.
             name: mysql-recovery-observer
+        # 새 외부 계정을 만들 필요 없이 기존 MySQL Secret에서 상태 조회에 쓰는 키를 읽는다.
+        - name: mysql-credentials
+          secret:
+            secretName: dangubi-mysql-root
+            defaultMode: 0440
+            items:
+              - key: rootUser
+                path: user
+              - key: rootPassword
+                path: password
+        - name: tmp
+          emptyDir: {}

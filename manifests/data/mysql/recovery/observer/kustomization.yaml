@@ -16,17 +16,20 @@ configMapGenerator:
         import ssl
         import time
         from pathlib import Path
-        from queue import SimpleQueue
+        from queue import Empty, SimpleQueue
         from threading import Thread
         from urllib.error import HTTPError
         from urllib.parse import urlencode
         from urllib.request import Request, urlopen
 
+        from preflight import assess_recovery
+
 
         SERVICE_ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
         STATEFUL_SET = "dangubi-mysql"
         NAMESPACE = "dangubi-data"
-        PODS_URL = f"https://kubernetes.default.svc/api/v1/namespaces/{NAMESPACE}/pods"
+        API_URL = "https://kubernetes.default.svc"
+        PODS_URL = f"{API_URL}/api/v1/namespaces/{NAMESPACE}/pods"
 
 
         class WatchExpired(Exception):
@@ -34,8 +37,9 @@ configMapGenerator:
 
 
         class PodObserver:
-            def __init__(self, name):
+            def __init__(self, name, events):
                 self.name = name
+                self.events = events
                 self.uid = None
                 self.node = None
                 self.running_container = None
@@ -45,6 +49,8 @@ configMapGenerator:
                 if self.outcome != outcome:
                     self.outcome = outcome
                     logging.info("pod=%s uid=%s node=%s %s", self.name, self.uid, self.node, outcome)
+                    if outcome == "termination-confirmed":
+                        self.events.put((self.name, self.uid, self.node))
 
             def observe(self, event_type, pod):
                 metadata = pod["metadata"]
@@ -94,18 +100,28 @@ configMapGenerator:
                     self.running_container = None
 
 
-        def request(context, parameters):
+        def request(context, parameters, url=PODS_URL, timeout=35):
             # 자동으로 갱신되는 ServiceAccount 토큰을 요청할 때마다 다시 읽는다.
             token = (SERVICE_ACCOUNT / "token").read_text().strip()
-            return urlopen(Request(f"{PODS_URL}?{urlencode(parameters)}", headers={
+            return urlopen(Request(f"{url}?{urlencode(parameters)}" if parameters else url, headers={
                 "Authorization": f"Bearer {token}", "Accept": "application/json",
-            }), context=context, timeout=35)
+            }), context=context, timeout=timeout)
 
 
-        def watch_pod(name, context):
+        def read_resource(context, path):
+            try:
+                with request(context, {}, f"{API_URL}{path}", timeout=5) as response:
+                    return json.load(response)
+            except HTTPError as error:
+                if error.code == 404:
+                    return None
+                raise
+
+
+        def watch_pod(name, context, events):
             # RBAC에서 허용한 이름 하나를 list와 watch에 모두 지정한다.
             selector = {"fieldSelector": f"metadata.name={name}"}
-            observer = PodObserver(name)
+            observer = PodObserver(name, events)
             resource_version = None
             while True:
                 try:
@@ -134,7 +150,7 @@ configMapGenerator:
                     if isinstance(error, WatchExpired) or error.code == 410:
                         # 감시 공백에 사라진 Pod는 종료를 확인할 수 없으므로 기록을 버리고 다시 조회한다.
                         logging.warning("pod=%s watch-history-expired", name)
-                        observer = PodObserver(name)
+                        observer = PodObserver(name, events)
                         resource_version = None
                     else:
                         logging.warning("pod=%s watch-http-error=%s", name, error.code)
@@ -144,19 +160,200 @@ configMapGenerator:
                     time.sleep(2)
 
 
-        def run_watch(name, context, failures):
+        def run_watch(name, context, events):
             try:
-                watch_pod(name, context)
+                watch_pod(name, context, events)
             except Exception as error:
-                failures.put(error)
+                events.put(error)
+
+
+        def run_preflight(context, events):
+            pending = {}
+            previous = {}
+            while True:
+                try:
+                    event = events.get(timeout=5 if pending else None)
+                except Empty:
+                    event = None
+                if isinstance(event, Exception):
+                    raise event
+                if event:
+                    member, uid, node = event
+                    pending[member] = (uid, node)
+                    previous.pop(member, None)
+
+                for member, (uid, node) in tuple(pending.items()):
+                    try:
+                        result = assess_recovery(member, uid, node, lambda path: read_resource(context, path))
+                    except Exception as error:
+                        # SQL 예외 메시지에는 접속 정보가 포함될 수 있으므로 오류 종류만 기록한다.
+                        result = f"preflight-unavailable error={type(error).__name__}"
+                    if previous.get(member) != result:
+                        logging.info("pod=%s uid=%s %s", member, uid, result)
+                        previous[member] = result
+                    if result == "member-rejoined":
+                        pending.pop(member)
+                        previous.pop(member)
 
 
         if __name__ == "__main__":
             logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
             tls = ssl.create_default_context(cafile=str(SERVICE_ACCOUNT / "ca.crt"))
             logging.info("observing MySQL Pod termination with read-only access")
-            failures = SimpleQueue()
+            events = SimpleQueue()
             for ordinal in range(3):
                 name = f"{STATEFUL_SET}-{ordinal}"
-                Thread(target=run_watch, args=(name, tls, failures), daemon=True).start()
-            raise failures.get()
+                Thread(target=run_watch, args=(name, tls, events), daemon=True).start()
+            run_preflight(tls, events)
+      - |
+        preflight.py=import json
+        import math
+        import os
+        import subprocess
+        from pathlib import Path
+        from urllib.parse import urlencode
+        from urllib.request import urlopen
+
+        from kubernetes.utils.quantity import parse_quantity
+        from mysqlsh import mysql
+
+
+        NAMESPACE = "dangubi-data"
+        MEMBERS = ("dangubi-mysql-0", "dangubi-mysql-1", "dangubi-mysql-2")
+        DRIVER = "cinder.csi.openstack.org"
+        TOPOLOGY_KEY = "topology.cinder.csi.openstack.org/zone"
+        # Worker 번호와 실제 Cinder 호스트의 대응은 OpenStack Terraform 인벤토리와 일치해야 한다.
+        WORKERS = {"k8s-worker-1": "ctl3", "k8s-worker-2": "ctl2",
+                   "k8s-worker-3": "ctl1", "k8s-worker-4": "cmp1"}
+        CREDENTIALS = Path("/var/run/mysql-recovery")
+        # 기존 OpenStack Exporter의 60초 수집 주기 두 번까지 허용한다.
+        MAX_CINDER_SAMPLE_AGE = 120
+
+
+        def query_online_members():
+            session = mysql.get_session({
+                "host": f"mysql-router.{NAMESPACE}.svc", "port": 3306,
+                "user": (CREDENTIALS / "user").read_text(),
+                "password": (CREDENTIALS / "password").read_text(),
+                "ssl-mode": "REQUIRED", "connect-timeout": 3000,
+            })
+            try:
+                # Router가 연결한 서버가 실제 Primary이며 쓰기가 허용된 경우만 통과시킨다.
+                query = """SELECT MEMBER_ID, MEMBER_HOST, MEMBER_ROLE,
+                    (MEMBER_ID = @@server_uuid AND @@global.read_only = 0
+                     AND @@global.super_read_only = 0) AS writable_here
+                    FROM performance_schema.replication_group_members
+                    WHERE MEMBER_STATE = 'ONLINE'"""
+                return [tuple(row[i] for i in range(4)) for row in session.run_sql(query).fetch_all()]
+            finally:
+                session.close()
+
+
+        def online_members():
+            # 네트워크 장애로 SQL 응답이 멈춰도 다음 판단이 막히지 않도록 실행 시간을 제한한다.
+            command = ("import sys, json; sys.path.insert(0, '/app'); "
+                       "from preflight import query_online_members; print(json.dumps(query_online_members()))")
+            result = subprocess.run(["mysqlsh", "--quiet-start=2", "--no-wizard", "--py", "--execute", command],
+                                    check=True, capture_output=True, text=True, timeout=8)
+            return json.loads(result.stdout)
+
+
+        def has_writable_quorum(rows, survivors):
+            hosts = {row[1].partition(".")[0] for row in rows}
+            member_ids = {row[0] for row in rows if row[0]}
+            primaries = [row for row in rows if row[2] == "PRIMARY"]
+            secondaries = [row for row in rows if row[2] == "SECONDARY"]
+            return (len(rows) == 2 and hosts == set(survivors) and len(member_ids) == 2
+                    and len(primaries) == len(secondaries) == 1 and primaries[0][3] == 1)
+
+
+        def ready(obj):
+            return (obj and not obj["metadata"].get("deletionTimestamp")
+                    and any(condition.get("type") == "Ready" and condition.get("status") == "True"
+                            for condition in obj.get("status", {}).get("conditions", [])))
+
+
+        def cinder_values(selector):
+            age = f"(time() - timestamp({selector}))"
+            query = f"{selector} and ({age} >= 0) and ({age} <= {MAX_CINDER_SAMPLE_AGE})"
+            url = os.environ["MYSQL_RECOVERY_PROMETHEUS_URL"].rstrip("/")
+            with urlopen(f"{url}/api/v1/query?{urlencode({'query': query})}", timeout=5) as response:
+                payload = json.load(response)
+            if payload.get("status") != "success" or payload.get("data", {}).get("resultType") != "vector":
+                raise ValueError("invalid Prometheus response")
+            return [float(sample["value"][1]) for sample in payload["data"]["result"]]
+
+
+        def cinder_ready(host, required_gib):
+            backend = f"lvm-os-{host}"
+            backend_host = f"os-{host}@{backend}"
+            state = (f'openstack_cinder_agent_state{{job="openstack",service="cinder-volume",'
+                     f'adminState="enabled",hostname="{backend_host}"}}')
+            if cinder_values(state) != [1.0]:
+                return False
+            pools = (f'openstack_cinder_pool_capacity_free_gb{{job="openstack",'
+                     f'volume_backend_name="{backend}",name=~"{backend_host}(#.*)?"}}')
+            return any(math.isfinite(value) and value >= required_gib for value in cinder_values(pools))
+
+
+        def worker_storage_ready(read, node_name, host):
+            zone = "nova" if host == "cmp1" else f"az-os-{host}"
+            worker = read(f"/api/v1/nodes/{node_name}")
+            if not ready(worker) or worker.get("spec", {}).get("unschedulable"):
+                return False
+            labels = worker["metadata"].get("labels", {})
+            if labels.get("dangubi.io/physical-host") != host or labels.get(TOPOLOGY_KEY) != zone:
+                return False
+            csi_node = read(f"/apis/storage.k8s.io/v1/csinodes/{node_name}") or {}
+            if not any(driver.get("name") == DRIVER and TOPOLOGY_KEY in driver.get("topologyKeys", [])
+                       for driver in csi_node.get("spec", {}).get("drivers", [])):
+                return False
+            storage_class = read(f"/apis/storage.k8s.io/v1/storageclasses/cinder-mysql-{host}") or {}
+            return (storage_class.get("provisioner") == DRIVER
+                    and storage_class.get("parameters", {}).get("type") == f"lvm-os-{host}"
+                    and storage_class.get("reclaimPolicy") == "Retain"
+                    and storage_class.get("volumeBindingMode") == "WaitForFirstConsumer"
+                    and storage_class.get("allowedTopologies") == [
+                        {"matchLabelExpressions": [{"key": TOPOLOGY_KEY, "values": [zone]}]}
+                    ])
+
+
+        def assess_recovery(member, uid, source, read):
+            if member not in MEMBERS or source not in WORKERS:
+                return "preflight-blocked reason=unknown-source"
+            pods_path = f"/api/v1/namespaces/{NAMESPACE}/pods"
+            current = read(f"{pods_path}/{member}")
+            if current:
+                if current["metadata"].get("uid") != uid:
+                    if ready(current) and current["status"].get("phase") == "Running":
+                        return "member-rejoined"
+                    if current.get("spec", {}).get("nodeName"):
+                        return "preflight-blocked reason=replacement-already-scheduled"
+                elif current.get("status", {}).get("phase") not in {"Failed", "Succeeded"}:
+                    return "preflight-blocked reason=source-still-present"
+
+            survivors = [name for name in MEMBERS if name != member]
+            survivor_pods = [read(f"{pods_path}/{name}") for name in survivors]
+            if not all(ready(pod) for pod in survivor_pods):
+                return "preflight-blocked reason=survivors-not-ready"
+            occupied = {pod.get("spec", {}).get("nodeName") for pod in survivor_pods}
+            if len(occupied) != 2 or not occupied.issubset(WORKERS) or source in occupied:
+                return "preflight-blocked reason=unexpected-placement"
+
+            claim = read(f"/api/v1/namespaces/{NAMESPACE}/persistentvolumeclaims/datadir-{member}")
+            # 운영의 기존 cinder-retain PVC는 호스트별 배치 전환을 마친 뒤에만 복구 대상으로 평가한다.
+            if (not claim or claim["metadata"].get("deletionTimestamp")
+                    or claim.get("status", {}).get("phase") != "Bound"
+                    or claim["spec"].get("storageClassName") != f"cinder-mysql-{WORKERS[source]}"):
+                return "preflight-blocked reason=source-claim-not-ready"
+
+            target, = WORKERS.keys() - occupied - {source}
+            host = WORKERS[target]
+            if not worker_storage_ready(read, target, host):
+                return "preflight-blocked reason=target-worker-or-storageclass"
+            required_gib = parse_quantity(claim["spec"]["resources"]["requests"]["storage"]) / (1024 ** 3)
+            if not cinder_ready(host, required_gib):
+                return "preflight-blocked reason=target-cinder-state-or-capacity"
+            if not has_writable_quorum(online_members(), survivors):
+                return "preflight-blocked reason=mysql-writable-quorum"
+            return f"preflight-ready target={target} storage-class=cinder-mysql-{host}"

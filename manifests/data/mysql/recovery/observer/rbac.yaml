@@ -4,7 +4,7 @@ kind: ServiceAccount
 metadata:
   name: mysql-recovery-observer
 ---
-# dangubi-data의 MySQL Pod 3개에 목록 조회와 상태 변경 감시만 허용한다.
+# dangubi-data의 MySQL Pod와 PVC만 조회한다. Pod 감시는 이름 하나씩 요청한다.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -14,7 +14,11 @@ rules:
     resources: [pods]
     # 이름 제한이 있으므로 list와 watch 요청마다 metadata.name으로 Pod 하나를 지정한다.
     resourceNames: [dangubi-mysql-0, dangubi-mysql-1, dangubi-mysql-2]
-    verbs: [list, watch]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    resourceNames: [datadir-dangubi-mysql-0, datadir-dangubi-mysql-1, datadir-dangubi-mysql-2]
+    verbs: [get]
 ---
 # roleRef의 조회 권한을 subjects에 지정한 감시 계정에 부여한다.
 apiVersion: rbac.authorization.k8s.io/v1
@@ -28,3 +32,35 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: mysql-recovery-observer
+---
+# 예비 Worker의 상태와 Cinder 토폴로지를 확인하는 데 필요한 클러스터 범위 조회 권한이다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mysql-recovery-observer
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    resourceNames: [k8s-worker-1, k8s-worker-2, k8s-worker-3, k8s-worker-4]
+    verbs: [get]
+  - apiGroups: [storage.k8s.io]
+    resources: [csinodes]
+    resourceNames: [k8s-worker-1, k8s-worker-2, k8s-worker-3, k8s-worker-4]
+    verbs: [get]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    resourceNames: [cinder-mysql-cmp1, cinder-mysql-ctl1, cinder-mysql-ctl2, cinder-mysql-ctl3]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: mysql-recovery-observer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mysql-recovery-observer
+subjects:
+  - kind: ServiceAccount
+    name: mysql-recovery-observer
+    namespace: dangubi-data
