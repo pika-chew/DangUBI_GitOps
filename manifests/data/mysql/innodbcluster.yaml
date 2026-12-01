@@ -11,7 +11,7 @@ spec:
   tlsUseSelfSigned: true
   instances: 3
   datadirVolumeClaimTemplate:
-    # 0번은 사전 생성한 PVC를 재사용한다. 이 템플릿은 나머지 멤버에 적용된다.
+    # 멤버별 PVC를 먼저 생성한다. 기존 StatefulSet의 공통 템플릿은 그대로 둔다.
     storageClassName: cinder-retain
     accessModes:
       - ReadWriteOnce

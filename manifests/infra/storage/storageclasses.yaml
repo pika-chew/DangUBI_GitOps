@@ -32,6 +32,11 @@ parameters:
 reclaimPolicy: Retain
 volumeBindingMode: WaitForFirstConsumer
 allowVolumeExpansion: true
+allowedTopologies:
+  - matchLabelExpressions:
+      - key: topology.cinder.csi.openstack.org/zone
+        values:
+          - nova
 ---
 # Cinder 볼륨 AZ는 internal이며, allowedTopologies는 해당 호스트의 Nova AZ를 가리킨다.
 apiVersion: storage.k8s.io/v1
