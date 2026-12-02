@@ -8,6 +8,9 @@ spec:
   # 롤링 업데이트 시 먼저 업데이트된 복제본으로 Primary를 전환한다.
   primaryUpdateMethod: switchover
   postgresql:
+    parameters:
+      # 새 DB 세션의 기본 시간대. TIMESTAMP 컬럼에 저장된 UTC 값은 변환하지 않는다.
+      timezone: "Asia/Seoul"
     synchronous:
       method: any
       number: 1
