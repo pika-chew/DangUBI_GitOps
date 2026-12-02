@@ -1,5 +1,5 @@
 # DB 스키마 초기화: Argo CD sync 직전(PreSync)마다 실행한다.
-# DangUBI_CronJob의 db/trip-schema-mysql.sql을 배치 이미지 그대로 실행하므로,
+# DangUBI_CronJob의 db/trip-schema-postgresql.sql을 배치 이미지 그대로 실행하므로,
 # 새 이미지 태그로 CronJob이 바뀌기 전에 그 이미지의 스키마가 먼저 반영된다.
 # 실패하면 sync가 멈추고 CronJob은 이전 상태로 남는다.
 # 직접 실행이 필요하면 Argo CD에서 다시 sync한다.
@@ -28,17 +28,28 @@ spec:
         args:
         - --spring.batch.job.enabled=false
         - --spring.sql.init.mode=always
-        - --spring.sql.init.schema-locations=classpath:org/springframework/batch/core/schema-mysql.sql
+        - --spring.sql.init.schema-locations=classpath:org/springframework/batch/core/schema-postgresql.sql
         - --spring.sql.init.continue-on-error=true
         envFrom:
         - configMapRef:
             name: batch-config
-        - secretRef:
-            name: batch-db-cred
         # 앱 Config의 빈 값 검사를 통과하려고 붙인다. 이 Job은 외부 저장소에 접근하지 않는다.
         - secretRef:
             name: batch-cloud-cred
         env:
+        # 공용 batch-config와 batch-db-cred의 MySQL 값을 이 Job에서만 덮어쓴다.
+        - name: SPRING_DATASOURCE_URL
+          value: jdbc:postgresql://dangubi-postgresql-rw.dangubi-data.svc.cluster.local:5432/ubi
+        - name: SPRING_DATASOURCE_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: batch-db-cred
+              key: POSTGRESQL_DATASOURCE_USERNAME
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: batch-db-cred
+              key: POSTGRESQL_DATASOURCE_PASSWORD
         - name: JAVA_TOOL_OPTIONS
           value: -XX:MaxRAMPercentage=75
         resources:
@@ -54,15 +65,25 @@ spec:
         args:
         - --spring.batch.job.enabled=false
         - --spring.sql.init.mode=always
-        - --spring.sql.init.schema-locations=classpath:db/trip-schema-mysql.sql
+        - --spring.sql.init.schema-locations=classpath:db/trip-schema-postgresql.sql
         envFrom:
         - configMapRef:
             name: batch-config
         - secretRef:
-            name: batch-db-cred
-        - secretRef:
             name: batch-cloud-cred
         env:
+        - name: SPRING_DATASOURCE_URL
+          value: jdbc:postgresql://dangubi-postgresql-rw.dangubi-data.svc.cluster.local:5432/ubi
+        - name: SPRING_DATASOURCE_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: batch-db-cred
+              key: POSTGRESQL_DATASOURCE_USERNAME
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: batch-db-cred
+              key: POSTGRESQL_DATASOURCE_PASSWORD
         - name: JAVA_TOOL_OPTIONS
           value: -XX:MaxRAMPercentage=75
         resources:
