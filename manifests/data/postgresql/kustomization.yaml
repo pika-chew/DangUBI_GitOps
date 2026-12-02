@@ -3,3 +3,4 @@ kind: Kustomization
 namespace: dangubi-data
 resources:
   - externalsecrets.yaml
+  - postgresql-cluster.yaml

@@ -15,7 +15,7 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: dangubi-data
-  # Vault에 계정 값을 준비한 뒤 수동 동기화한다.
+  # Vault 계정 값과 PostgreSQL 전용 Cinder PV가 준비된 뒤 수동 동기화한다.
   syncPolicy:
     syncOptions:
       - ServerSideApply=true

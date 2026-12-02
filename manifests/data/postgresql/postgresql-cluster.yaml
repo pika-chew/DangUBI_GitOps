@@ -1,0 +1,30 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: dangubi-postgresql
+spec:
+  instances: 4
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
+  bootstrap:
+    initdb:
+      database: ubi
+      # Vault의 ubi/postgresql/root에 있는 username과 일치해야 한다.
+      owner: ubi
+      secret:
+        name: dangubi-postgresql-root
+  affinity:
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: required
+  storage:
+    storageClass: cinder-postgresql-static
+    size: 20Gi
+    pvcTemplate:
+      accessModes:
+        - ReadWriteOnce
+      volumeMode: Filesystem
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      memory: 1Gi
