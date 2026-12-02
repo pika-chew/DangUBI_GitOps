@@ -1,0 +1,40 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: dangubi-postgresql
+spec:
+  instances: 4
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
+  # 롤링 업데이트 시 먼저 업데이트된 복제본으로 Primary를 전환한다.
+  primaryUpdateMethod: switchover
+  postgresql:
+    synchronous:
+      method: any
+      number: 1
+      # 복제본 1대가 WAL 저장을 확인할 때까지 커밋을 기다린다.
+      dataDurability: required
+      # 동기 커밋을 보존할 수 있는지 확인한 뒤 자동 승격한다.
+      failoverQuorum: true
+  bootstrap:
+    initdb:
+      database: ubi
+      # Vault의 ubi/postgresql/root에 있는 username과 일치해야 한다.
+      owner: ubi
+      secret:
+        name: dangubi-postgresql-root
+  affinity:
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: required
+  storage:
+    storageClass: cinder-postgresql-static
+    size: 20Gi
+    pvcTemplate:
+      accessModes:
+        - ReadWriteOnce
+      volumeMode: Filesystem
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      memory: 1Gi

@@ -108,6 +108,19 @@ allowedTopologies:
         values:
           - az-os-ctl3
 ---
+# PostgreSQL 전용 정적 Cinder PV를 Pod가 선택한 워커에 맞춰 연결한다.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: cinder-postgresql-static
+  labels:
+    app.kubernetes.io/part-of: dangubi
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+provisioner: kubernetes.io/no-provisioner
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+---
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:

@@ -1,0 +1,54 @@
+# 수동 검증 Job. 운영 Kustomization에는 등록하지 않는다.
+# PR #31이 포함된 이미지의 digest와 Swift에 검증 파일이 있는 KST 날짜를 지정한 뒤 suspend를 해제한다.
+# 초기화에는 스키마 생성 권한이 필요하다. 현재 CNPG 매니페스트는 DB 소유자 ubi만 생성한다.
+# 성공 후 BATCH_STEP_EXECUTION의 적재 단계 WRITE_COUNT와 trip 및 trip_microtrip의 실제 행을 확인한다.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: daily-pipeline-postgresql-check
+  namespace: dangubi
+spec:
+  suspend: true
+  backoffLimit: 0
+  activeDeadlineSeconds: 7200
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      imagePullSecrets:
+        - name: batch-ghcr-pull
+      containers:
+        - name: ingest
+          image: ghcr.io/pika-chew/dangubi-cronjob:postgresql-candidate
+          args:
+            - --spring.batch.job.name=ingestJob
+            - --ubi.batch.ingest.target-date=YYYY-MM-DD
+            # PR #31의 로컬 프로필과 동일하게 메타 테이블과 업무 테이블을 먼저 생성한다.
+            - --spring.batch.jdbc.initialize-schema=always
+            - --spring.sql.init.mode=always
+            - --spring.sql.init.schema-locations=classpath:db/trip-schema-postgresql.sql
+          envFrom:
+            - configMapRef:
+                name: batch-config
+            - secretRef:
+                name: batch-cloud-cred
+          env:
+            # batch-config에서 가져온 MySQL URL을 이 Job에서만 덮어쓴다.
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:postgresql://dangubi-postgresql-rw.dangubi-data.svc.cluster.local:5432/ubi
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: batch-db-cred
+                  key: POSTGRESQL_DATASOURCE_USERNAME
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: batch-db-cred
+                  key: POSTGRESQL_DATASOURCE_PASSWORD
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              memory: 1Gi
