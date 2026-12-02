@@ -33,11 +33,6 @@ spec:
     # 위 ClusterRole을 오퍼레이터 ServiceAccount에 묶는 바인딩도 클러스터 범위다.
     - group: rbac.authorization.k8s.io
       kind: ClusterRoleBinding
-    # MySQL 복구 중 같은 멤버의 Pod 배치와 PVC 생성을 제한한다.
-    - group: admissionregistration.k8s.io
-      kind: ValidatingAdmissionPolicy
-    - group: admissionregistration.k8s.io
-      kind: ValidatingAdmissionPolicyBinding
 
   namespaceResourceWhitelist:
     - group: "*"
