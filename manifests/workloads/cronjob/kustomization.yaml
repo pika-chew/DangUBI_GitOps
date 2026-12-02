@@ -24,8 +24,8 @@ resources:
   - ingest.yaml
   - score.yaml
 
-# 모든 CronJob의 Pod에 GHCR pull Secret을 붙인다. 새 CronJob을 추가해도 따로 적지 않아도 된다.
 patches:
+  # 모든 CronJob에 GHCR pull Secret을 붙인다.
   - target:
       kind: CronJob
     patch: |-
@@ -33,6 +33,32 @@ patches:
         path: /spec/jobTemplate/spec/template/spec/imagePullSecrets
         value:
           - name: batch-ghcr-pull
+  # PostgreSQL 이미지와 접속 설정을 같은 배치 Pod 템플릿에 적용한다.
+  - target:
+      kind: CronJob
+      name: (daily-pipeline|ingest|reconcile|score)
+    patch: |-
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+        value:
+          name: SPRING_DATASOURCE_URL
+          value: jdbc:postgresql://dangubi-postgresql-rw.dangubi-data.svc.cluster.local:5432/ubi
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+        value:
+          name: SPRING_DATASOURCE_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: batch-db-cred
+              key: POSTGRESQL_DATASOURCE_USERNAME
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+        value:
+          name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: batch-db-cred
+              key: POSTGRESQL_DATASOURCE_PASSWORD
 
 # DangUBI_CronJob의 Jenkins main 빌드가 name이 dangubi-cronjob인 항목을 찾아
 # newTag(커밋 SHA 7자리)를 바꾸고 그 아래에 digest 줄을 쓴다. name과 줄 구성을 바꾸지 않는다.
