@@ -5,6 +5,14 @@ metadata:
 spec:
   instances: 4
   imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
+  postgresql:
+    synchronous:
+      method: any
+      number: 1
+      # 복제본 1대가 WAL 저장을 확인할 때까지 커밋을 기다린다.
+      dataDurability: required
+      # 동기 커밋을 보존할 수 있는지 확인한 뒤 자동 승격한다.
+      failoverQuorum: true
   bootstrap:
     initdb:
       database: ubi
