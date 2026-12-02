@@ -17,6 +17,9 @@ spec:
     namespace: dangubi-data
   # 호스트별 StorageClass와 Vault 초기 계정 값을 준비한 뒤 수동 동기화한다.
   # 이미 바인딩된 PVC에서 StorageClass를 바꾸려면 기존 볼륨을 보존하고 멤버별로 PVC를 교체한다.
+  # 호스트별 PVC 전환 후 기존 3멤버가 ONLINE이면 3번 PVC만 먼저 동기화한다.
+  # cinder-mysql-ctl3을 확인한 뒤 InnoDBCluster를 동기화해 4멤버로 늘린다.
+  # WaitForFirstConsumer이므로 확장 전 3번 PVC는 Pending이어도 된다.
   syncPolicy:
     syncOptions:
       - ServerSideApply=true
