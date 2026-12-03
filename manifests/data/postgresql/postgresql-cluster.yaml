@@ -22,6 +22,16 @@ spec:
       owner: ubi
       secret:
         name: dangubi-postgresql-root
+  managed:
+    roles:
+      # Grafana 대시보드용 읽기 전용 계정. 테이블 조회 권한은 docs/grafana-postgresql.md의 SQL로 준다.
+      # pg_read_all_data는 비밀번호 해시(pg_authid)까지 읽을 수 있어 주지 않는다.
+      - name: grafana_ro
+        ensure: present
+        login: true
+        connectionLimit: 10
+        passwordSecret:
+          name: dangubi-postgresql-grafana-ro
   affinity:
     topologyKey: kubernetes.io/hostname
     podAntiAffinityType: required
