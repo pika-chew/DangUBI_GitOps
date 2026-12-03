@@ -3,3 +3,4 @@ kind: Kustomization
 resources:
   - argocd-vip.yaml
   - query-api-vip.yaml
+  - postgresql-ro-vip.yaml
