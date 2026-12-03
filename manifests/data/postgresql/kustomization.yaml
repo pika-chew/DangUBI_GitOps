@@ -4,3 +4,5 @@ namespace: dangubi-data
 resources:
   - externalsecrets.yaml
   - postgresql-cluster.yaml
+  - grafana-ro-externalsecret.yaml
+  - grafana-ro-service.yaml
