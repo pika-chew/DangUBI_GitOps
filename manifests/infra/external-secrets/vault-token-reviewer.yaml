@@ -1,0 +1,22 @@
+# Vault가 K8s TokenReview API를 호출할 때 쓰는 전용 SA. 이 SA로 Vault에 로그인하지는 않는다.
+# 로그인 토큰(ESO 컨트롤러 SA, aud: vault)과 검증용 토큰(이 SA)을 분리해,
+# ESO 로그인 토큰이 K8s API에서 쓰이지 않게 한다. TokenReview 권한은 vault-tokenreview-rbac.yaml에서 붙인다.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault-token-reviewer
+  namespace: external-secrets
+---
+# 위 SA의 만료 없는 토큰. K8s 토큰 컨트롤러가 data.token·ca.crt를 채운다(Git에는 값이 없다).
+# 이 token을 Vault auth/kubernetes/config의 token_reviewer_jwt에 등록한다.
+# Vault는 클러스터 밖 VM이라 짧은 토큰을 갱신받을 수 없어 장기 토큰을 쓴다. 권한은 TokenReview·SubjectAccessReview 생성뿐이다.
+# 교체: Secret 삭제 → Argo CD 재동기화 → 새 token을 Vault에 재등록
+apiVersion: v1
+kind: Secret
+metadata:
+  name: vault-token-reviewer-token
+  namespace: external-secrets
+  annotations:
+    # 이 어노테이션이 있어야 토큰 컨트롤러가 해당 SA의 토큰을 발급한다.
+    kubernetes.io/service-account.name: vault-token-reviewer
+type: kubernetes.io/service-account-token
