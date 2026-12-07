@@ -12,8 +12,6 @@ spec:
     - https://metallb.github.io/metallb
     - https://charts.external-secrets.io
     - https://argoproj.github.io/argo-helm
-    - https://mysql.github.io/mysql-operator/
-    - https://percona.github.io/percona-helm-charts/
     - https://cloudnative-pg.github.io/charts
   destinations:
     - server: https://kubernetes.default.svc
@@ -25,15 +23,11 @@ spec:
     - server: https://kubernetes.default.svc
       namespace: external-secrets
     - server: https://kubernetes.default.svc
-      namespace: mysql-operator
-    - server: https://kubernetes.default.svc
       namespace: cnpg-system
     - server: https://kubernetes.default.svc
       namespace: dangubi-data
     - server: https://kubernetes.default.svc
       namespace: dangubi
-    - server: https://kubernetes.default.svc
-      namespace: dangubi-connect
   clusterResourceWhitelist:
     - group: ""
       kind: Namespace
@@ -53,6 +47,8 @@ spec:
       kind: ValidatingWebhookConfiguration
     - group: admissionregistration.k8s.io
       kind: MutatingWebhookConfiguration
+    # 네임스페이스별 SecretStore로 전환했다. dangubi-external-secrets 앱이 prune: false라 기존 ClusterSecretStore/vault는
+    # 직접 지워야 하며, 지운 뒤 이 허용을 제거한다.
     - group: external-secrets.io
       kind: ClusterSecretStore
   namespaceResourceBlacklist:

@@ -1,6 +1,6 @@
 # Vault가 ESO의 로그인 토큰을 검증할 수 있게 하는 권한
 # Vault는 token_reviewer_jwt로 등록된 vault-token-reviewer SA의 토큰으로 TokenReview API를 호출한다.
-# ESO 로그인 토큰(aud: vault)은 K8s API가 받지 않으므로, ESO SA에는 이 권한이 필요 없다.
+# 로그인 토큰(각 네임스페이스 eso-vault SA, aud: vault)은 K8s API가 받지 않으므로, 로그인용 SA에는 이 권한이 필요 없다.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
