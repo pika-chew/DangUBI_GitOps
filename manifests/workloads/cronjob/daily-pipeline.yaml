@@ -5,6 +5,9 @@ kind: CronJob
 metadata:
   name: daily-pipeline
 spec:
+  # 2026-12-05 PostgreSQL 디스크 고갈 장애: 볼륨 확장과 WAL 설정 반영 전까지 중지한다. 복구 후 false로 되돌린다.
+  # 중지 중 수동 실행: kubectl -n dangubi create job --from=cronjob/daily-pipeline daily-pipeline-manual-$(date +%s)
+  suspend: true
   # KST 03:00 (= 전날 UTC 18:00). 이 시각의 "어제(UTC)"는 KST 날짜로 이틀 전 UTC 하루다.
   # 예: KST 11-28 03:00 실행 → targetDate 11-26 (UTC 하루가 끝난 지 18시간 뒤)
   schedule: "0 3 * * *"
