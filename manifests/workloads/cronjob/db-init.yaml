@@ -37,7 +37,7 @@ spec:
         - secretRef:
             name: batch-cloud-cred
         env:
-        # 공용 batch-config와 batch-db-cred의 MySQL 값을 이 Job에서만 덮어쓴다.
+        # PostgreSQL 접속 값을 명시한다. 공용 batch-config와 batch-db-cred도 같은 PostgreSQL 값을 가리킨다.
         - name: SPRING_DATASOURCE_URL
           value: jdbc:postgresql://dangubi-postgresql-rw.dangubi-data.svc.cluster.local:5432/ubi
         - name: SPRING_DATASOURCE_USERNAME
