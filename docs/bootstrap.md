@@ -164,7 +164,8 @@ kubectl -n external-secrets get deployments
 kubectl get crd externalsecrets.external-secrets.io clustersecretstores.external-secrets.io
 ```
 
-Kafka Connect가 참조하는 `ClusterSecretStore/vault`와 실제 Vault 접속 설정은 별도로 구성한다.
+같은 Application이 `manifests/infra/external-secrets`의 네임스페이스별 `SecretStore/vault`(dangubi, dangubi-data)와
+Vault TokenReview 전용 SA를 함께 배포한다. Vault 쪽 role(`eso-dangubi`, `eso-dangubi-data`)과 policy는 Vault에서 별도로 구성한다.
 Secret 생성 여부는 Store가 준비된 뒤 `ExternalSecret`의 Ready 상태로 확인한다.
 
 ## MySQL Operator

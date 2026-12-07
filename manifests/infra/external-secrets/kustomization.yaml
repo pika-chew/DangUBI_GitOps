@@ -1,9 +1,12 @@
-# ESO가 Vault에 접속하기 위한 클러스터 설정 묶음. apps/infra/external-secrets.yaml이 chart와 함께 이 경로를 동기화한다.
-# 클러스터 범위 리소스가 섞여 있어 namespace를 지정하지 않는다. 네임스페이스 리소스는 각 파일에 직접 적는다.
+# ESO가 Vault에 접속하기 위한 설정 묶음. apps/infra/external-secrets.yaml이 chart와 함께 이 경로를 동기화한다.
+# 클러스터 범위와 여러 네임스페이스의 리소스가 섞여 있어 namespace를 지정하지 않는다. 네임스페이스 리소스는 각 파일에 직접 적는다.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
-  - cluster-secret-store.yaml        # Vault 접속 정보 (모든 ExternalSecret의 storeRef "vault")
+  # 네임스페이스별 Vault 접속 정보. 각 네임스페이스의 ExternalSecret이 storeRef SecretStore/vault로 참조한다.
+  # Vault 비밀이 필요한 네임스페이스가 생기면 같은 형식으로 파일을 추가하고, Vault에 role·policy를 함께 만든다.
+  - secret-store-dangubi.yaml        # dangubi (collector, cronjob) → Vault role eso-dangubi
+  - secret-store-dangubi-data.yaml   # dangubi-data (postgresql) → Vault role eso-dangubi-data
   - vault-token-reviewer.yaml        # Vault TokenReview 전용 SA와 장기 토큰 (token_reviewer_jwt로 등록)
   - vault-tokenreview-rbac.yaml      # Vault가 ESO 토큰을 검증할 수 있게 하는 권한
