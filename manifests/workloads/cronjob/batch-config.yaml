@@ -1,7 +1,7 @@
 apiVersion: v1
 data:
   SPRING_PROFILES_ACTIVE: prod
-  SPRING_DATASOURCE_URL: jdbc:mysql://mysql-router.dangubi-data.svc.cluster.local:3306/ubi
+  SPRING_DATASOURCE_URL: jdbc:postgresql://dangubi-postgresql-rw.dangubi-data.svc.cluster.local:5432/ubi
   AWS_REGION: ap-northeast-2
   # 원본 버킷·재처리 큐는 collector-config(COLLECTOR_S3_BUCKET·COLLECTOR_SQS_QUEUE_URL)와 같은 값이다.
   # 재처리할 파일을 이 큐에 다시 넣으면 Collector가 받아서 처리한다.
