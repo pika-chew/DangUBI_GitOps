@@ -14,10 +14,11 @@ spec:
     synchronous:
       method: any
       number: 1
-      # 복제본 1대가 WAL 저장을 확인할 때까지 커밋을 기다린다.
-      dataDurability: required
-      # 동기 커밋을 보존할 수 있는지 확인한 뒤 자동 승격한다.
-      failoverQuorum: true
+      # 복제본이 있으면 1대의 WAL 저장을 기다리고, 없으면 비동기로 전환해 쓰기를 계속 받는다.
+      # 2026-12-05 장애: required에서 replica 전체 장애가 primary 쓰기 정지로 이어졌다.
+      dataDurability: preferred
+      # failoverQuorum은 required 전제의 기능이라 preferred와 함께 끈다.
+      failoverQuorum: false
   bootstrap:
     initdb:
       database: ubi
