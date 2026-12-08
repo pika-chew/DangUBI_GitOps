@@ -1,0 +1,59 @@
+# PostgreSQL WAL 전용 local PV. 노드마다 1개이며 같은 노드의 데이터 PV(Cinder)와 짝을 이룬다.
+# 노드 준비 절차(15GB 고정 파일, fstab 마운트, 잠금, 권한)는 docs/storage.md의
+# "PostgreSQL WAL local 볼륨 노드 준비"를 따른다. PV보다 노드 준비가 먼저다.
+# WAL 상한은 max_wal_size 4GB + max_slot_wal_keep_size 8GB = 약 12GB다.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: postgresql-wal-local-worker-4
+  labels:
+    app.kubernetes.io/part-of: dangubi
+    app.kubernetes.io/component: postgresql
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  capacity:
+    storage: 15Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: local-postgresql-wal
+  local:
+    path: /mnt/data/postgresql-wal
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - k8s-worker-4
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: postgresql-wal-local-worker-5
+  labels:
+    app.kubernetes.io/part-of: dangubi
+    app.kubernetes.io/component: postgresql
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  capacity:
+    storage: 15Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: local-postgresql-wal
+  local:
+    path: /mnt/data/postgresql-wal
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - k8s-worker-5

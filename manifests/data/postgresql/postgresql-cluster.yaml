@@ -59,8 +59,18 @@ spec:
     storageClass: cinder-postgresql-static
     # 새 PVC는 80Gi 정적 PV에만 바인딩된다.
     size: 80Gi
-    # 정적 PV는 확장할 수 없다. 기존 20Gi PVC(primary)에 크기 변경을 시도하지 않게 한다.
-    # primary는 switchover 후 80Gi 볼륨으로 다시 만든다.
+    # 정적 PV는 확장할 수 없다. CNPG가 기존 PVC 크기를 바꾸려 하지 않게 한다.
+    resizeInUseVolumes: false
+    pvcTemplate:
+      accessModes:
+        - ReadWriteOnce
+      volumeMode: Filesystem
+  # WAL은 워커 VM의 local 볼륨(15GB 고정 파일)에 둔다. 인스턴스마다 <인스턴스>-wal PVC가 생긴다.
+  # 데이터 볼륨이 WAL 증가의 영향을 받지 않게 분리한다. 한 번 추가하면 제거할 수 없다.
+  # WAL 상한(max_wal_size + max_slot_wal_keep_size, 약 12GB)을 올리면 이 크기를 다시 계산한다.
+  walStorage:
+    storageClass: local-postgresql-wal
+    size: 15Gi
     resizeInUseVolumes: false
     pvcTemplate:
       accessModes:
