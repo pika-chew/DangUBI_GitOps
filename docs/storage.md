@@ -264,6 +264,42 @@ mongodb://ubi_sink:<URL 인코딩한 비밀번호>@dangubi-mongodb-rs0.dangubi-d
 
 실제 URI와 비밀번호는 Git에 기록하지 않는다.
 
+## PostgreSQL WAL local 볼륨 노드 준비
+
+PostgreSQL WAL은 워커 VM 안의 15GB 고정 파일에 둔다(`walStorage`, StorageClass `local-postgresql-wal`).
+데이터 PV(Cinder)와 같은 노드에 WAL PV를 하나씩 만든다. 노드를 추가하거나 다시 만들면 PV를 만들기 전에
+그 노드에서 아래 절차를 실행한다. SSH가 안 되면 `kubectl debug node/<노드> -it --profile=sysadmin
+--image=ubuntu:24.04 -- nsenter -t 1 -m -u -i -n -p -- bash`로 들어간다.
+
+```sh
+set -e
+sudo fallocate -l 15G /var/lib/postgresql-wal.img
+sudo chmod 600 /var/lib/postgresql-wal.img
+# mkfs 기본 discard가 파일에 구멍을 뚫으므로 끈다. 그래도 mkfs 뒤에 다시 할당한다.
+sudo mkfs.ext4 -F -q -L pg-wal -m 0 -E nodiscard /var/lib/postgresql-wal.img
+sudo fallocate -l 15G /var/lib/postgresql-wal.img
+sudo mkdir -p /mnt/data/postgresql-wal
+# 마운트 전 디렉터리를 잠가 마운트가 빠지면 WAL이 루트 디스크에 쓰이지 않게 한다.
+sudo chattr +i /mnt/data/postgresql-wal
+echo '/var/lib/postgresql-wal.img /mnt/data/postgresql-wal ext4 loop,nofail,x-systemd.before=kubelet.service,X-fstrim.notrim 0 2' | sudo tee -a /etc/fstab
+sudo systemctl daemon-reload
+sudo mount /mnt/data/postgresql-wal
+# CNPG postgres UID
+sudo chown 26:26 /mnt/data/postgresql-wal
+sudo chmod 700 /mnt/data/postgresql-wal
+set +e
+```
+
+확인 항목:
+
+- `ls -lsh /var/lib/postgresql-wal.img`의 첫 열(실제 할당)이 15G 이상이다. 작으면 sparse 파일이므로 마운트를 풀고 `fallocate`를 다시 실행한다.
+- `findmnt /mnt/data/postgresql-wal`이 `/dev/loopN` ext4이고 `stat -c '%u:%g %a'`가 `26:26 700`이다.
+- 마운트를 풀면 `touch /mnt/data/postgresql-wal/test`가 `Operation not permitted`로 실패하고, `mount -a`로 다시 마운트된다.
+- `fstrim --listed-in /etc/fstab:/proc/self/mountinfo --verbose --dry-run` 목록에 WAL 경로가 없다. 주간 `fstrim.timer`가 고정 할당을 풀지 않게 하기 위해서다.
+
+WAL 상한은 `max_wal_size` 4GB + `max_slot_wal_keep_size` 8GB, 약 12GB다. 이 값을 올리면 파일 크기와 PV 크기를 다시 계산한다.
+`walStorage`는 추가한 뒤 제거할 수 없다.
+
 ## 로컬 검증
 
 ```sh

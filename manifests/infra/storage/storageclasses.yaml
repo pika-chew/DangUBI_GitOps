@@ -41,3 +41,19 @@ provisioner: kubernetes.io/no-provisioner
 reclaimPolicy: Retain
 volumeBindingMode: WaitForFirstConsumer
 allowVolumeExpansion: false
+---
+# PostgreSQL WAL 전용 local 볼륨. 워커 VM 안의 15GB 고정 파일을 /mnt/data/postgresql-wal에 마운트해 쓴다.
+# 데이터 PV(Cinder)와 같은 노드에 묶이도록 Pod 배치 뒤 바인딩한다.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: local-postgresql-wal
+  labels:
+    app.kubernetes.io/part-of: dangubi
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "false"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+provisioner: kubernetes.io/no-provisioner
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: false
