@@ -3,3 +3,4 @@ kind: Kustomization
 resources:
   - storageclasses.yaml
   - postgresql-cinder-pvs.yaml
+  - postgresql-wal-local-pvs.yaml
