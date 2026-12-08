@@ -1,7 +1,6 @@
 # PostgreSQL WAL 전용 local PV. 노드마다 1개이며 같은 노드의 데이터 PV(Cinder)와 짝을 이룬다.
-# 노드 준비: 15GB 고정 파일(/var/lib/postgresql-wal.img, ext4)을 /mnt/data/postgresql-wal에
-# fstab으로 마운트하고, 소유자를 postgres UID 26으로 맞춘다. 마운트 전 디렉터리는 chattr +i로 잠가
-# 마운트가 빠진 경우 WAL이 루트 디스크에 쓰이지 않게 한다.
+# 노드 준비 절차(15GB 고정 파일, fstab 마운트, 잠금, 권한)는 docs/storage.md의
+# "PostgreSQL WAL local 볼륨 노드 준비"를 따른다. PV보다 노드 준비가 먼저다.
 # WAL 상한은 max_wal_size 4GB + max_slot_wal_keep_size 8GB = 약 12GB다.
 apiVersion: v1
 kind: PersistentVolume
