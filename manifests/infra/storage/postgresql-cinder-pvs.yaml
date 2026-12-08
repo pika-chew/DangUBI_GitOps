@@ -10,7 +10,7 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   capacity:
-    storage: 20Gi
+    storage: 80Gi
   accessModes:
     - ReadWriteOnce
   volumeMode: Filesystem
@@ -19,8 +19,9 @@ spec:
   csi:
     driver: cinder.csi.openstack.org
     fsType: ext4
-    # lvm-os-cmp1 백엔드의 PostgreSQL 전용 볼륨이다.
-    volumeHandle: db533db8-6fe2-41e8-8a4d-b982800bfab5
+    # lvm-os-cmp1 백엔드의 PostgreSQL 전용 볼륨이다 (2026-12 80Gi로 교체).
+    # volumeHandle은 바꿀 수 없다. 교체할 때는 기존 PV를 지운 뒤 다시 만든다.
+    volumeHandle: ea3efda9-93f5-46e7-9c5c-66ad34e019aa
   nodeAffinity:
     required:
       nodeSelectorTerms:
