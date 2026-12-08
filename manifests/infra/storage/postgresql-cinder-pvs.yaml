@@ -30,41 +30,13 @@ spec:
               values:
                 - k8s-worker-4
 ---
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: postgresql-cinder-ctl1
-  labels:
-    app.kubernetes.io/part-of: dangubi
-    app.kubernetes.io/component: postgresql
-  annotations:
-    argocd.argoproj.io/sync-options: Prune=false,Delete=false
-spec:
-  capacity:
-    storage: 20Gi
-  accessModes:
-    - ReadWriteOnce
-  volumeMode: Filesystem
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: cinder-postgresql-static
-  csi:
-    driver: cinder.csi.openstack.org
-    fsType: ext4
-    # lvm-os-ctl1 백엔드의 PostgreSQL 전용 볼륨이다.
-    volumeHandle: adad70cb-548c-4fa0-b100-312cdea57eb4
-  nodeAffinity:
-    required:
-      nodeSelectorTerms:
-        - matchExpressions:
-            - key: kubernetes.io/hostname
-              operator: In
-              values:
-                - k8s-worker-3
 ---
+# 2026-12 재구성: CTL replica 볼륨(20Gi)을 없애고 cmp2에 80Gi replica 볼륨을 둔다.
+# CTL 인스턴스는 OpenStack 확장 후 다시 추가한다.
 apiVersion: v1
 kind: PersistentVolume
 metadata:
-  name: postgresql-cinder-ctl2
+  name: postgresql-cinder-cmp2
   labels:
     app.kubernetes.io/part-of: dangubi
     app.kubernetes.io/component: postgresql
@@ -72,7 +44,7 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   capacity:
-    storage: 20Gi
+    storage: 80Gi
   accessModes:
     - ReadWriteOnce
   volumeMode: Filesystem
@@ -81,8 +53,8 @@ spec:
   csi:
     driver: cinder.csi.openstack.org
     fsType: ext4
-    # lvm-os-ctl2 백엔드의 PostgreSQL 전용 볼륨이다.
-    volumeHandle: 81c341f7-c194-482e-b79d-1612c207e8d1
+    # lvm-os-cmp2 백엔드의 PostgreSQL 전용 볼륨이다.
+    volumeHandle: f895b6d6-8034-4907-85c2-bf62e44ac972
   nodeAffinity:
     required:
       nodeSelectorTerms:
@@ -90,35 +62,4 @@ spec:
             - key: kubernetes.io/hostname
               operator: In
               values:
-                - k8s-worker-2
----
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: postgresql-cinder-ctl3
-  labels:
-    app.kubernetes.io/part-of: dangubi
-    app.kubernetes.io/component: postgresql
-  annotations:
-    argocd.argoproj.io/sync-options: Prune=false,Delete=false
-spec:
-  capacity:
-    storage: 20Gi
-  accessModes:
-    - ReadWriteOnce
-  volumeMode: Filesystem
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: cinder-postgresql-static
-  csi:
-    driver: cinder.csi.openstack.org
-    fsType: ext4
-    # lvm-os-ctl3 백엔드의 PostgreSQL 전용 볼륨이다.
-    volumeHandle: 20765734-83c3-4225-b1de-8aecbad64eb2
-  nodeAffinity:
-    required:
-      nodeSelectorTerms:
-        - matchExpressions:
-            - key: kubernetes.io/hostname
-              operator: In
-              values:
-                - k8s-worker-1
+                - k8s-worker-5
