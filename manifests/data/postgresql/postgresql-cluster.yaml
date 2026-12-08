@@ -49,6 +49,9 @@ spec:
       - name: grafana_ro
         ensure: present
         login: true
+        # CRD 기본값(true)과 같다. roles는 atomic 리스트라 기본값을 생략하면
+        # ArgoCD SSA diff가 live의 inherit: true와 계속 달라 OutOfSync로 남는다.
+        inherit: true
         connectionLimit: 10
         passwordSecret:
           name: dangubi-postgresql-grafana-ro
