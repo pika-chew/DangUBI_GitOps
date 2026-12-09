@@ -12,3 +12,8 @@ data:
   VAULT_ADDR: https://172.16.20.30:8200
   # sync-vault-ca ConfigMap을 마운트한 경로 (deployment.yaml의 vault-ca 볼륨)
   VAULT_CACERT: /etc/vault/ca.crt
+  # AWS SQS·DynamoDB 리전. 액세스 키는 sync-aws-cred(Vault ubi/sync/aws)로 따로 받는다.
+  AWS_REGION: ap-northeast-2
+  # 필수. user-events.fifo 큐 URL(.fifo로 끝나야 함). 2026-12-09 기준 DangUBI_Infra에 큐가 아직 없어 값을 비워 둔다.
+  # 큐가 만들어지면 주석을 풀고 실제 URL을 넣는다. 이 값 없이 deployment.yaml을 켜면 Sync가 시작하지 않는다.
+  # SYNC_USER_EVENTS_QUEUE_URL: https://sqs.ap-northeast-2.amazonaws.com/<계정 ID>/<큐 이름>.fifo

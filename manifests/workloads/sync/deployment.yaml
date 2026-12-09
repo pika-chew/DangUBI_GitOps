@@ -42,12 +42,14 @@ spec:
         ports:
         - name: http
           containerPort: 8080
-        # 일반 설정(DB 주소·Vault 주소)과 DB 계정. Secret의 키가 곧 환경 변수 이름이다.
+        # 일반 설정(DB·Vault 주소, AWS 리전·큐)과 DB 계정·AWS 키. Secret의 키가 곧 환경 변수 이름이다.
         envFrom:
         - configMapRef:
             name: sync-config
         - secretRef:
             name: sync-db-cred
+        - secretRef:
+            name: sync-aws-cred
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
