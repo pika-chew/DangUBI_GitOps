@@ -10,7 +10,7 @@ resources:
   - aws-externalsecret.yaml         # AWS 액세스 키 (Vault → Secret)
   - ghcr-pull-externalsecret.yaml   # GHCR 비공개 이미지 pull 계정 (Vault → Secret)
   # Sync 서버를 띄울 때 주석을 푼다. 그 전에 docs/sync-postgresql.md·docs/sync-aws.md의 준비를 끝내고,
-  # configmap.yaml의 필수값(SYNC_USER_EVENTS_QUEUE_URL, SYNC_DYNAMODB_TABLE)을 채우고,
+  # configmap.yaml의 필수값(SYNC_DYNAMODB_TABLE)을 채우고,
   # 아래 images의 newTag가 "initial"이 아닌지(Jenkins main 빌드가 한 번 돌았는지) 확인한다.
   # - deployment.yaml               # Sync 파드
 
