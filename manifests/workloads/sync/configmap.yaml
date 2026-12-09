@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sync-config
+# 비밀이 아닌 Sync 설정. 키 이름은 DangUBI_Sync README "실행 설정" 표의 환경 변수 이름을 따른다.
+# 계정·비밀번호는 sync-db-cred(Vault)로 따로 받는다. SYNC_DB_URL에 계정 정보를 넣으면 Sync가 시작하지 않는다.
+data:
+  # 쓰기가 필요하므로 primary를 가리키는 -rw Service를 쓴다. 배치 앱과 같은 DB(ubi)다.
+  SYNC_DB_URL: postgres://dangubi-postgresql-rw.dangubi-data.svc.cluster.local:5432/ubi

@@ -1,0 +1,11 @@
+# Sync 매니페스트 묶음. apps/workloads/sync.yaml이 이 경로를 동기화한다.
+# 지금은 DB 접속 설정만 있다. Deployment와 이미지(images 항목)는 Sync 서비스 구현이 진행되면 추가한다.
+# images 항목이 없으면 DangUBI_Sync의 Jenkins main 빌드는 GitOps 갱신만 건너뛰고 UNSTABLE로 끝난다.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: dangubi
+
+resources:
+  - configmap.yaml          # 비밀이 아닌 설정 (DB 주소)
+  - db-externalsecret.yaml  # PostgreSQL 계정 (Vault → Secret)
