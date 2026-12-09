@@ -6,3 +6,4 @@ resources:
   - postgresql-cluster.yaml
   - grafana-ro-externalsecret.yaml
   - grafana-ro-service.yaml
+  - sync-externalsecret.yaml
