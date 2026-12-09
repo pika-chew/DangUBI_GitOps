@@ -17,6 +17,21 @@ Sync 파드 (SA dangubi-sync, aud: vault 토큰)
 
 Vault 쪽 작업은 Git 밖이다. Sync 파드를 띄우기 전(`kustomization.yaml`의 `deployment.yaml` 주석을 풀기 전)에 끝낸다.
 
+## 0. AWS 액세스 키 (`ubi/sync/aws`)
+
+Sync는 `user-events.fifo`를 읽기 위해 Sync 전용 IAM 사용자의 키를 쓴다(`manifests/workloads/sync/aws-externalsecret.yaml`). Collector 키를 같이 쓰지 않는다.
+
+- IAM 권한: `user-events.fifo`의 `sqs:ReceiveMessage`, `sqs:DeleteMessage`. DynamoDB 쓰기 등은 해당 기능을 만들 때 더한다.
+- Vault 등록 (셸 기록과 화면에 남지 않게 `read -s`로 받는다):
+
+  ```sh
+  read -rs "AKID?access_key_id: " && echo && read -rs "SAK?secret_access_key: " && echo   # zsh. bash는 read -rsp '...' AKID
+  vault kv put ubi/sync/aws access_key_id="$AKID" secret_access_key="$SAK"
+  unset AKID SAK
+  ```
+- ESO가 이 경로를 읽으려면 `docs/sync-postgresql.md` 2번의 policy(`ubi/data/sync/*`)가 먼저 들어가 있어야 한다.
+- 큐 URL은 `manifests/workloads/sync/configmap.yaml`의 `SYNC_USER_EVENTS_QUEUE_URL`에 넣는다.
+
 ## 1. Transit 키 (내보내기 불가)
 
 ```sh
