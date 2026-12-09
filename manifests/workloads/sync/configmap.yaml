@@ -4,15 +4,11 @@ metadata:
   name: sync-config
 # 비밀이 아닌 Sync 설정. 키 이름은 DangUBI_Sync README "실행 설정" 표의 환경 변수 이름을 따른다.
 # 계정·비밀번호는 sync-db-cred(Vault)로 따로 받는다. SYNC_DB_URL에 계정 정보를 넣으면 Sync가 시작하지 않는다.
-# 표에서 기본값이 있는 항목(SYNC_DB_MAX_CONNS, HTTP_ADDR, LOG_LEVEL, VAULT_K8S_*, VAULT_TRANSIT_*,
+# 표에서 기본값이 있는 항목(SYNC_DB_MAX_CONNS, HTTP_ADDR, LOG_LEVEL,
 # SYNC_MAX_VEHICLES_PER_USER, SYNC_OUTBOX_POLL_INTERVAL, SYNC_STATS_INTERVAL, SYNC_*_INTERVAL, AWS_ENDPOINT_URL_*)은 기본값을 쓰므로 적지 않는다.
 data:
   # 쓰기가 필요하므로 primary를 가리키는 -rw Service를 쓴다. 배치 앱과 같은 DB(ubi)다.
   SYNC_DB_URL: postgres://dangubi-postgresql-rw.dangubi-data.svc.cluster.local:5432/ubi
-  # 외부 Vault VM. SecretStore(secret-store-dangubi.yaml)와 같은 주소이며 https만 허용된다.
-  VAULT_ADDR: https://172.16.20.30:8200
-  # sync-vault-ca ConfigMap을 마운트한 경로 (deployment.yaml의 vault-ca 볼륨)
-  VAULT_CACERT: /etc/vault/ca.crt
   # AWS SQS·DynamoDB·CloudWatch·Cognito 리전. 액세스 키는 sync-aws-cred(Vault ubi/sync/aws)로 따로 받는다.
   AWS_REGION: ap-northeast-2
   # 필수. user-events.fifo 큐 URL(.fifo로 끝나야 함). 2026-12-09 기준 DangUBI_Infra에 큐가 아직 없어 값을 비워 둔다.
