@@ -1,0 +1,105 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: sync
+  name: sync
+spec:
+  # outbox 발행과 SQS 수신을 여러 파드가 나눠 처리해도 되는지 아직 확인하지 않아 1개로 둔다.
+  replicas: 1
+  # 새 파드가 준비된 뒤 옛 파드를 내린다. 겹치는 동안 DB 연결은 최대 4 x 2 = 8개(ubi_sync connectionLimit 10).
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: sync
+  template:
+    metadata:
+      labels:
+        app: sync
+    spec:
+      serviceAccountName: dangubi-sync
+      # Kubernetes API용 기본 토큰은 넣지 않는다(serviceaccount.yaml 참고).
+      automountServiceAccountToken: false
+      # SHUTDOWN_TIMEOUT 기본값(10s)보다 길게 둔다.
+      terminationGracePeriodSeconds: 30
+      imagePullSecrets:
+      - name: sync-ghcr-pull
+      securityContext:
+        # 이미지의 USER 65532와 같다. scratch 이미지라 셸이 없다.
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      # kustomization.yaml images의 name과 같은 값. 실제 주소·태그는 그쪽에서 바뀐다.
+      - image: dangubi-sync
+        name: dangubi-sync
+        ports:
+        - name: http
+          containerPort: 8080
+        # 일반 설정(DB 주소·Vault 주소)과 DB 계정. Secret의 키가 곧 환경 변수 이름이다.
+        envFrom:
+        - configMapRef:
+            name: sync-config
+        - secretRef:
+            name: sync-db-cred
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        volumeMounts:
+        # VAULT_K8S_TOKEN_FILE 기본값(/var/run/secrets/vault/token)과 같은 경로
+        - name: vault-token
+          mountPath: /var/run/secrets/vault
+          readOnly: true
+        # VAULT_CACERT(/etc/vault/ca.crt)
+        - name: vault-ca
+          mountPath: /etc/vault
+          readOnly: true
+        # 루트 파일시스템이 읽기 전용이라 임시 파일 자리만 따로 둔다 (이미지의 /tmp와 같은 용도).
+        - name: tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
+        # readinessProbe: PostgreSQL Ping 성공 여부. DB가 내려가도 재시작하지 않고 준비 상태만 빠진다.
+        # Vault는 차량 연결에만 쓰여 /readyz에 들어 있지 않다.
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http
+          timeoutSeconds: 3
+          periodSeconds: 10
+          failureThreshold: 3
+        # livenessProbe: 프로세스 응답만 본다. 외부 서비스 장애로 재시작되지 않게 한다.
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 10
+          failureThreshold: 3
+      volumes:
+      # Vault 로그인용 SA 토큰. aud: vault로 발급해 K8s API 호출에는 쓸 수 없다.
+      # Vault 역할 dangubi-sync의 audience=vault와 짝이다. kubelet이 만료 전에 교체하고, Sync는 로그인할 때마다 파일을 다시 읽는다.
+      - name: vault-token
+        projected:
+          sources:
+          - serviceAccountToken:
+              path: token
+              audience: vault
+              expirationSeconds: 3600
+      - name: vault-ca
+        configMap:
+          name: sync-vault-ca
+      - name: tmp
+        emptyDir:
+          sizeLimit: 64Mi
