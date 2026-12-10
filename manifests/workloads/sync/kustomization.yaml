@@ -1,0 +1,23 @@
+# Sync 매니페스트 묶음. apps/workloads/sync.yaml이 이 경로를 동기화한다.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: dangubi
+
+resources:
+  - configmap.yaml                  # 비밀이 아닌 설정 (DB 주소, AWS 리전·큐)
+  - db-externalsecret.yaml          # PostgreSQL 계정 (Vault → Secret)
+  - aws-externalsecret.yaml         # AWS 액세스 키 (Vault → Secret)
+  - ghcr-pull-externalsecret.yaml   # GHCR 비공개 이미지 pull 계정 (Vault → Secret)
+  # Sync 서버를 띄울 때 주석을 푼다. 그 전에 docs/sync-postgresql.md·docs/sync-aws.md의 준비를 끝내고,
+  # configmap.yaml의 필수값(SYNC_DYNAMODB_TABLE)을 채우고,
+  # 아래 images의 newTag가 "initial"이 아닌지(Jenkins main 빌드가 한 번 돌았는지) 확인한다.
+  # - deployment.yaml               # Sync 파드
+
+# DangUBI_Sync의 Jenkins main 빌드가 name이 dangubi-sync인 항목을 찾아
+# newTag(커밋 SHA 7자리)를 바꾸고 그 아래에 digest 줄을 쓴다. name과 줄 구성을 바꾸지 않는다.
+# "initial"은 첫 빌드 전 자리표시 값이라 실제 이미지가 없다.
+images:
+  - name: dangubi-sync
+    newName: ghcr.io/pika-chew/dangubi-sync
+    newTag: "initial"

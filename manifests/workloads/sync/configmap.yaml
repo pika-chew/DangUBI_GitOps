@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sync-config
+# 비밀이 아닌 Sync 설정. 키 이름은 DangUBI_Sync README "실행 설정" 표의 환경 변수 이름을 따른다.
+# 계정·비밀번호는 sync-db-cred(Vault)로 따로 받는다. SYNC_DB_URL에 계정 정보를 넣으면 Sync가 시작하지 않는다.
+# 표에서 기본값이 있는 항목(SYNC_DB_MAX_CONNS, HTTP_ADDR, LOG_LEVEL,
+# SYNC_MAX_VEHICLES_PER_USER, SYNC_OUTBOX_POLL_INTERVAL, SYNC_STATS_INTERVAL, SYNC_*_INTERVAL, AWS_ENDPOINT_URL_*)은 기본값을 쓰므로 적지 않는다.
+data:
+  # 쓰기가 필요하므로 primary를 가리키는 -rw Service를 쓴다. 배치 앱과 같은 DB(ubi)다.
+  SYNC_DB_URL: postgres://dangubi-postgresql-rw.dangubi-data.svc.cluster.local:5432/ubi
+  # AWS SQS·DynamoDB·CloudWatch·Cognito 리전. 액세스 키는 sync-aws-cred(Vault ubi/sync/aws)로 따로 받는다.
+  AWS_REGION: ap-northeast-2
+  # 필수. user-events.fifo 큐 URL(.fifo로 끝나야 함)
+  SYNC_USER_EVENTS_QUEUE_URL: https://sqs.ap-northeast-2.amazonaws.com/821527508076/user-events.fifo
+  # 필수. 조회 Lambda와 공유하는 DynamoDB 테이블(pk·sk 문자열 키).
+  SYNC_DYNAMODB_TABLE: ubi-dev-customer-scores-v2
+  # 선택. CloudWatch heartbeat 네임스페이스. 비우면 보내지 않는다.
+  # 켜면 IAM에 cloudwatch:PutMetricData(조건 cloudwatch:namespace = 이 값)가 필요하다.
+  SYNC_CLOUDWATCH_NAMESPACE: DangUBI/Sync
+  # 선택. Cognito 사용자와 app_user를 주기적으로 대조할 ubi-dev-customers 사용자 풀 ID.
+  # 켜면 IAM에 해당 풀의 cognito-idp:ListUsers가 필요하다.
+  SYNC_COGNITO_USER_POOL_ID: ap-northeast-2_mfvK2Gt7Q
