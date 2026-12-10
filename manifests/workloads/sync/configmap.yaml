@@ -17,7 +17,7 @@ data:
   SYNC_DYNAMODB_TABLE: ubi-dev-customer-scores-v2
   # 선택. CloudWatch heartbeat 네임스페이스. 비우면 보내지 않는다.
   # 켜면 IAM에 cloudwatch:PutMetricData(조건 cloudwatch:namespace = 이 값)가 필요하다.
-  # SYNC_CLOUDWATCH_NAMESPACE: DangUBI/Sync
-  # 선택. Cognito 사용자와 app_user를 주기적으로 대조할 사용자 풀 ID(예: ap-northeast-2_xxxxxxxxx). 비우면 대조하지 않는다.
-  # 켜면 IAM에 해당 풀의 cognito-idp:ListUsers가 필요하다. 풀 ID는 AWS가 만드는 값이라 콘솔이나 Terraform 출력에서 확인한다.
-  # SYNC_COGNITO_USER_POOL_ID: <사용자 풀 ID>
+  SYNC_CLOUDWATCH_NAMESPACE: DangUBI/Sync
+  # 선택. Cognito 사용자와 app_user를 주기적으로 대조할 ubi-dev-customers 사용자 풀 ID.
+  # 켜면 IAM에 해당 풀의 cognito-idp:ListUsers가 필요하다.
+  SYNC_COGNITO_USER_POOL_ID: ap-northeast-2_mfvK2Gt7Q
