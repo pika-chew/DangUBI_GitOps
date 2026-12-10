@@ -20,4 +20,5 @@ resources:
 images:
   - name: dangubi-sync
     newName: ghcr.io/pika-chew/dangubi-sync
-    newTag: "initial"
+    newTag: "3e05ff2"
+    digest: sha256:596735c648238803b37fcb5a5b5ee065974526455ad3ce94364f8cb8220afa60
