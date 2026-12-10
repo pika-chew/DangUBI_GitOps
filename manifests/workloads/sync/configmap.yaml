@@ -13,10 +13,8 @@ data:
   AWS_REGION: ap-northeast-2
   # 필수. user-events.fifo 큐 URL(.fifo로 끝나야 함)
   SYNC_USER_EVENTS_QUEUE_URL: https://sqs.ap-northeast-2.amazonaws.com/821527508076/user-events.fifo
-  # 필수. 고객 조회 모델 DynamoDB 테이블 이름(pk·sk 문자열 키). 2026-12-09 기준 DangUBI_Infra의 기존 테이블
-  # ubi-dev-customer-scores는 public_id 단일 키라 맞지 않는다. pk·sk 테이블이 만들어지면 주석을 풀고 이름을 넣는다.
-  # 이 값 없이 deployment.yaml을 켜면 Sync가 시작하지 않는다.
-  # SYNC_DYNAMODB_TABLE: <테이블 이름>
+  # 필수. 조회 Lambda와 공유하는 DynamoDB 테이블(pk·sk 문자열 키).
+  SYNC_DYNAMODB_TABLE: ubi-dev-customer-scores-v2
   # 선택. CloudWatch heartbeat 네임스페이스. 비우면 보내지 않는다.
   # 켜면 IAM에 cloudwatch:PutMetricData(조건 cloudwatch:namespace = 이 값)가 필요하다.
   # SYNC_CLOUDWATCH_NAMESPACE: DangUBI/Sync
