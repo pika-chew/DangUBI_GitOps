@@ -22,7 +22,9 @@ resources:
   # 테스트용 Job 틀 (suspend: true, daily-pipeline 묶음의 각 단계)
   - reconcile.yaml
   - ingest.yaml
+  - microtrip-check.yaml
   - score.yaml
+  - microtrip-purge.yaml
 
 patches:
   # 모든 CronJob에 GHCR pull Secret을 붙인다.
@@ -36,7 +38,7 @@ patches:
   # PostgreSQL 이미지와 접속 설정을 같은 배치 Pod 템플릿에 적용한다.
   - target:
       kind: CronJob
-      name: (daily-pipeline|ingest|reconcile|score)
+      name: (daily-pipeline|ingest|reconcile|microtrip-check|score|microtrip-purge)
     patch: |-
       - op: add
         path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
