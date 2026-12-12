@@ -7,6 +7,19 @@ replicas: 1
 # 2개로 늘리면 같은 메트릭이 두번 나와서 오히려 중복을 처리한다.
 # chart 기본값도 1이다.
 
+# 노드가 죽으면 30초 뒤 다른 노드로 옮긴다 (K8s 기본값은 300초).
+# kube-state-metrics가 1개뿐이라, 죽은 노드에 같이 있으면 옮겨질 때까지 노드 상태(KubeNodeNotReady 등)를 볼 수 없다.
+# 2026-11-27 시험에서 worker-1과 함께 끊겨 8분 뒤에야 옮겨졌고, KubeNodeNotReady가 장애 10분 뒤에 울렸다.
+# 상태를 저장하지 않는 프로그램이라 일찍 옮겨도 잃는 것이 없다.
+tolerations:
+  - key: node.kubernetes.io/not-ready
+    operator: Exists
+    effect: NoExecute
+    tolerationSeconds: 30
+  - key: node.kubernetes.io/unreachable
+    operator: Exists
+    effect: NoExecute
+    tolerationSeconds: 30
 
 resources:
   requests:
