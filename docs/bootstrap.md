@@ -215,6 +215,12 @@ kubectl -n argo-rollouts rollout status deployment/argo-rollouts --timeout=300s
 kubectl wait --for=condition=Established crd/rollouts.argoproj.io --timeout=120s
 ```
 
+## Argo CD Notifications
+
+`dangubi-argocd-notifications` Application은 `dangubi-argocd-notifications` 프로젝트로 `argocd` 네임스페이스의
+`argocd-notifications-cm`과 Slack 토큰 ExternalSecret을 관리한다. Slack 앱·Vault 준비와 확인 절차는
+[argocd-notifications.md](argocd-notifications.md)를 따른다.
+
 ## 변경과 삭제
 
 root는 자동 동기화와 self-heal을 활성화하고, 자식 Application의 자동 prune은 비활성화한다.
