@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: dangubi-argocd-notifications
+  namespace: argocd
+spec:
+  description: Argo CD Notifications 설정(Slack)과 Slack 토큰(ExternalSecret) 관리
+  sourceRepos:
+    - https://github.com/pika-chew/DangUBI_GitOps.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: argocd
+  # argocd-access와 나눈 이유: 그 프로젝트는 argocd 네임스페이스의 ConfigMap을 다루지 못하도록 Service만 허용한다.
+  # AppProject는 Kind 단위로만 허용하므로 이 프로젝트의 앱은 argocd-cm·argocd-rbac-cm도 바꿀 수 있다.
+  # manifests/infra/argocd-notifications에는 argocd-notifications-cm만 두고, 다른 ConfigMap은 PR 리뷰에서 막는다.
+  # Secret은 허용하지 않는다. Slack 토큰은 ESO가 기존 argocd-notifications-secret에 병합한다.
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ConfigMap
+    - group: ""
+      kind: ServiceAccount
+    - group: external-secrets.io
+      kind: SecretStore
+    - group: external-secrets.io
+      kind: ExternalSecret

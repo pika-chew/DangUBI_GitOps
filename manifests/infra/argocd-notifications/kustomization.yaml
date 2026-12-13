@@ -1,0 +1,10 @@
+# Argo CD Notifications 설정 묶음. apps/infra/argocd-notifications.yaml이 동기화한다.
+# 이 경로에는 argocd-notifications-cm 외의 argocd ConfigMap(argocd-cm, argocd-rbac-cm 등)을 두지 않는다.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: argocd
+
+resources:
+  - secret-store.yaml       # argocd 네임스페이스 SecretStore/vault → Vault role eso-argocd
+  - externalsecret.yaml     # Vault ubi/argocd/notifications → argocd-notifications-secret(slack-token)
+  - notifications-cm.yaml   # Slack 서비스, 트리거, 템플릿, 기본 구독
