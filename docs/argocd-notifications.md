@@ -18,11 +18,15 @@ Ansible이 공식 install.yaml로 이미 설치했으므로, 이 레포는 설�
 | `on-sync-failed` | 동기화 operation이 Failed·Error | 채널 + 스레드 |
 | `on-health-degraded` | Health가 Degraded | 채널 + 스레드 |
 | `on-sync-status-unknown` | Sync 상태 Unknown (ComparisonError) | 채널 + 스레드 |
-| `on-deployed` | 동기화 성공 + Healthy, 리비전마다 1번 | 스레드 |
+| `on-deployed` | 동기화 성공 + Healthy, 리비전마다 1번. 변경된 리소스(created·configured·pruned) 목록 포함 | 스레드 |
 | `on-outofsync-10m` | 마지막 동기화 종료 후 10분이 지났는데 OutOfSync | 채널 + 스레드 |
+| `on-created` | `apps/`에 새 Application이 등록됨, 앱마다 1번 | 채널 |
 
 - 메시지는 앱 + 리비전 단위로 스레드로 묶인다. 스레드 정보는 컨트롤러 메모리에만 있어 재시작하면 새 스레드가 생긴다.
 - `on-outofsync-10m`은 수동 동기화 앱(`dangubi-postgresql`)의 동기화 대기와, 오래 동기화가 없던 앱의 드리프트에서도 울린다.
+- 변경된 리소스는 15개까지 보인다. ServerSideApply 앱(`dangubi-external-secrets` 등)은 바뀌지 않은 리소스도 `serverside-applied`로 찍힌다.
+- `on-created`는 생성 후 10분 안의 앱만 보낸다. 알림을 처음 켤 때 기존 앱들이 한꺼번에 오지 않게 하기 위해서다.
+- 파드는 Argo CD가 아니라 ReplicaSet이 만들므로 파드 단위 알림은 없다. 파드 장애는 `on-health-degraded`와 Prometheus 알림이 맡는다.
 - Argo CD 자체가 멈춘 경우는 이 경로로 알 수 없다. Prometheus 규칙으로 따로 감시한다.
 
 ## 1. Slack 앱 (직접)
