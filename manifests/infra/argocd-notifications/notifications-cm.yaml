@@ -5,8 +5,12 @@
 #   on-sync-failed          동기화 실패 (매니페스트 오류, 권한, hook 실패)
 #   on-health-degraded      Health가 Degraded가 됨 (CrashLoop, Rollout 실패 등)
 #   on-sync-status-unknown  Git·Helm 렌더링 실패로 비교 자체가 안 됨 (ComparisonError)
-#   on-deployed             새 리비전이 동기화되고 Healthy가 됨 (리비전마다 1번, 배포 기록)
+#   on-deployed             새 리비전이 동기화되고 Healthy가 됨 (리비전마다 1번, 배포 기록, 변경된 리소스 목록 포함)
 #   on-outofsync-10m        마지막 동기화가 끝난 지 10분이 지났는데 OutOfSync
+#   on-created              apps/에 새 Application이 등록됨 (앱마다 1번)
+#
+# 파드는 Argo CD가 아니라 ReplicaSet이 만들므로 파드 단위 알림은 없다.
+# 파드 장애는 Deployment Health(on-health-degraded)와 Prometheus(kube-state-metrics) 알림이 맡는다.
 #
 # 메시지는 앱+리비전 단위로 스레드로 묶는다. 실패 계열은 스레드 안에 있어도 채널에 함께 보이게 한다.
 # Argo CD 자체가 죽은 경우는 여기서 알릴 수 없다(같은 클러스터의 컨트롤러가 보낸다). 그 경우는 Prometheus 규칙이 맡는다.
@@ -38,6 +42,7 @@ data:
         - on-sync-status-unknown
         - on-deployed
         - on-outofsync-10m
+        - on-created
 
   # ---------- 트리거 ----------
   # oncePer가 없는 트리거는 조건이 false→true로 바뀔 때 1번 보낸다.
@@ -75,6 +80,14 @@ data:
         and app.status.operationState != nil
         and app.status.operationState.phase != 'Running'
         and time.Now().Sub(time.Parse(app.status.operationState.finishedAt)).Minutes() >= 10
+
+  # 앱 이름마다 1번만 보낸다. 생성 후 10분 안의 앱만 대상으로 해서,
+  # 알림을 처음 켤 때 이미 있던 앱들이 한꺼번에 "새 앱"으로 오지 않게 한다.
+  trigger.on-created: |
+    - description: 새 Application 등록
+      send: [app-created]
+      when: time.Now().Sub(time.Parse(app.metadata.creationTimestamp)).Minutes() < 10
+      oncePer: app.metadata.name
 
   # ---------- 템플릿 ----------
   # message는 알림 미리보기·폴백용 한 줄, attachments가 본문이다.
@@ -150,7 +163,17 @@ data:
   template.app-deployed: |
     message: ":white_check_mark: {{ .app.metadata.name }} 배포 완료"
     slack:
+      # 변경된 리소스: 동기화 결과 메시지("deployment.apps/x created")의 마지막 단어(created·configured·pruned 등)를 보여 준다.
+      # unchanged는 뺀다. ServerSideApply 앱(external-secrets 등)은 바뀌지 않은 리소스도 serverside-applied로 찍히므로 15개까지만 보인다.
       attachments: |
+        {{- $res := "" -}}{{- $n := 0 -}}{{- $more := 0 -}}
+        {{- with .app.status.operationState }}{{ with .syncResult }}{{ range .resources -}}
+        {{- $msg := .message | default "" -}}
+        {{- if not (contains "unchanged" $msg) -}}
+        {{- if lt $n 15 }}{{ $res = printf "%s%s/%s: %s\n" $res .kind .name (regexFind "[^ ]+$" $msg | default .status) }}{{ $n = add $n 1 }}{{ else }}{{ $more = add $more 1 }}{{ end -}}
+        {{- end -}}
+        {{- end }}{{ end }}{{ end -}}
+        {{- if gt $more 0 }}{{ $res = printf "%s외 %d개" $res $more }}{{ end -}}
         [{
           "color": "#2EB67D",
           "title": ":white_check_mark: {{ .app.metadata.name }} 배포 완료",
@@ -159,10 +182,33 @@ data:
             {"title": "Project", "value": "{{ .app.spec.project }}", "short": true},
             {"title": "Namespace", "value": "{{ .app.spec.destination.namespace }}", "short": true},
             {"title": "Revision", "value": "{{ with .app.status.sync.revision }}{{ trunc 7 . }}{{ end }}{{ range .app.status.sync.revisions }}{{ trunc 7 . }} {{ end }}", "short": true},
-            {"title": "완료 시각", "value": "{{ with .app.status.operationState }}{{ .finishedAt }}{{ end }}", "short": true}
+            {"title": "완료 시각", "value": "{{ with .app.status.operationState }}{{ .finishedAt }}{{ end }}", "short": true},
+            {"title": "변경된 리소스", "value": {{ $res | default "없음" | toJson }}, "short": false}
           ]
         }]
       groupingKey: "{{ .app.metadata.name }}-{{ with .app.status.sync.revision }}{{ . }}{{ end }}{{ range .app.status.sync.revisions }}{{ . }}{{ end }}"
+      notifyBroadcast: false
+
+  # 출처는 단일 소스(spec.source)와 멀티 소스(spec.sources)를 모두 적는다. chart면 chart 이름, 아니면 path를 쓴다.
+  template.app-created: |
+    message: ":new: {{ .app.metadata.name }} 새 Application 등록"
+    slack:
+      attachments: |
+        {{- $src := "" -}}
+        {{- with .app.spec.source }}{{ $src = printf "%s %s\n" .repoURL (.chart | default .path | default "-") }}{{ end -}}
+        {{- range .app.spec.sources }}{{ $src = printf "%s%s %s\n" $src .repoURL (.chart | default .path | default .ref | default "-") }}{{ end -}}
+        [{
+          "color": "#36C5F0",
+          "title": ":new: {{ .app.metadata.name }} 새 Application 등록",
+          "title_link": "{{ .context.argocdUrl }}/applications/argocd/{{ .app.metadata.name }}",
+          "fields": [
+            {"title": "Project", "value": "{{ .app.spec.project }}", "short": true},
+            {"title": "Namespace", "value": "{{ .app.spec.destination.namespace }}", "short": true},
+            {"title": "자동 동기화", "value": "{{ if .app.spec.syncPolicy }}{{ if hasKey .app.spec.syncPolicy "automated" }}켜짐{{ else }}꺼짐{{ end }}{{ else }}꺼짐{{ end }}", "short": true},
+            {"title": "Source", "value": {{ $src | default "-" | toJson }}, "short": false}
+          ]
+        }]
+      groupingKey: "{{ .app.metadata.name }}-created"
       notifyBroadcast: false
 
   template.app-outofsync: |
@@ -177,7 +223,7 @@ data:
             {"title": "Project", "value": "{{ .app.spec.project }}", "short": true},
             {"title": "Namespace", "value": "{{ .app.spec.destination.namespace }}", "short": true},
             {"title": "마지막 동기화", "value": "{{ with .app.status.operationState }}{{ .phase }} ({{ .finishedAt }}){{ end }}", "short": true},
-            {"title": "자동 동기화", "value": "{{ if .app.spec.syncPolicy }}{{ if .app.spec.syncPolicy.automated }}켜짐{{ else }}꺼짐(수동 동기화 필요){{ end }}{{ else }}꺼짐(수동 동기화 필요){{ end }}", "short": true}
+            {"title": "자동 동기화", "value": "{{ if .app.spec.syncPolicy }}{{ if hasKey .app.spec.syncPolicy "automated" }}켜짐{{ else }}꺼짐(수동 동기화 필요){{ end }}{{ else }}꺼짐(수동 동기화 필요){{ end }}", "short": true}
           ]
         }]
       groupingKey: "{{ .app.metadata.name }}-{{ with .app.status.sync.revision }}{{ . }}{{ end }}{{ range .app.status.sync.revisions }}{{ . }}{{ end }}"
