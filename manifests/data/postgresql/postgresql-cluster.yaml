@@ -3,8 +3,8 @@ kind: Cluster
 metadata:
   name: dangubi-postgresql
 spec:
-  # 2026-12 재구성: primary(cmp1) + replica(cmp2). CTL 인스턴스는 OpenStack 확장 후 추가해 3대로 만든다.
-  instances: 2
+  # Primary 1개와 replica 2개. 인스턴스마다 같은 워커에 Cinder 데이터 PV와 로컬 WAL PV가 필요하다.
+  instances: 3
   imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
   # 롤링 업데이트 시 먼저 업데이트된 복제본으로 Primary를 전환한다.
   primaryUpdateMethod: switchover
