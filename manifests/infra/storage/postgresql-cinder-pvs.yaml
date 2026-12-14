@@ -65,8 +65,7 @@ spec:
 apiVersion: v1
 kind: PersistentVolume
 metadata:
-  # 보존 정책으로 남아 있을 수 있는 기존 20Gi PV와 이름을 구분한다.
-  name: postgresql-cinder-ctl1-80gi
+  name: posetgresql-cinder-ctl1
   labels:
     app.kubernetes.io/part-of: dangubi
     app.kubernetes.io/component: postgresql
