@@ -1,0 +1,23 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dangubi-argocd-notifications
+  namespace: argocd
+  annotations:
+    # SecretStore·ExternalSecret CRD를 쓰므로 External Secrets Operator(-15) 이후에 등록한다.
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  project: dangubi-argocd-notifications
+  source:
+    repoURL: https://github.com/pika-chew/DangUBI_GitOps.git
+    targetRevision: main
+    path: manifests/infra/argocd-notifications
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      # Ansible(공식 install.yaml)이 만든 argocd-notifications-cm을 이 앱이 이어받는다.
+      # 이 앱을 지워도 ConfigMap이 사라지지 않도록 prune은 끈다.
+      prune: false
+      selfHeal: true
