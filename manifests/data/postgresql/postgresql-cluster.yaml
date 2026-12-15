@@ -66,6 +66,17 @@ spec:
         connectionLimit: 10
         passwordSecret:
           name: dangubi-postgresql-sync
+      # DangUBI_Report(일일 리포트) 전용 계정. 업무 테이블은 읽기만 하고 report 스키마에만 쓴다.
+      # 권한은 DangUBI_Report README "필요한 권한"의 SQL로 준다. 같은 값이 Vault ubi/report/postgresql에도 있어야 리포트가 접속한다.
+      - name: ubi_report
+        ensure: present
+        login: true
+        # grafana_ro와 같은 이유로 기본값을 적는다 (atomic 리스트 diff).
+        inherit: true
+        # 하루 한 번 연결 1개만 쓴다. 수동 실행이 겹쳐도 남는 여유.
+        connectionLimit: 3
+        passwordSecret:
+          name: dangubi-postgresql-report
   affinity:
     topologyKey: kubernetes.io/hostname
     podAntiAffinityType: required

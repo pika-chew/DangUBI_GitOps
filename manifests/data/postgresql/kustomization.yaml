@@ -7,3 +7,4 @@ resources:
   - grafana-ro-externalsecret.yaml
   - grafana-ro-service.yaml
   - sync-externalsecret.yaml
+  - report-externalsecret.yaml
