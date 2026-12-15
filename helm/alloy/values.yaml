@@ -7,6 +7,7 @@
 #   - kube-state-metrics: 클러스터에 1개이므로 그 Pod가 뜬 노드의 Alloy만 scrape
 #   - 컨트롤 플레인(API 서버·etcd·scheduler·controller-manager): 컨트롤 플레인 노드의 Alloy가 자기 노드만 scrape
 #   - CoreDNS: 각 Alloy가 자기 노드에 뜬 CoreDNS Pod만 scrape
+#   - Sync: 각 Alloy가 자기 노드에 뜬 Sync Pod의 /metrics(8080)만 scrape
 #   - Alloy 자기 감시
 #   - Pod 로그: 자기 노드의 /var/log/pods 파일을 읽어 모니터링 VM의 Loki로 push
 
@@ -340,6 +341,62 @@ alloy:
       prometheus.scrape "coredns" {
         targets         = discovery.relabel.coredns.output
         job_name        = "coredns"
+        scrape_interval = "30s"
+        forward_to      = [prometheus.remote_write.default.receiver]
+      }
+
+      // ---------- Sync (자기 노드의 Pod만) ----------
+      // outbox 대기·실패 행, 연결 후보 차량 수, Cognito 대조 결과 등 Sync 앱 지표.
+      // data-pipeline 알람(연결 후보 차량 소진, 가입 이벤트 유실 의심)이 이 값을 쓴다.
+      discovery.kubernetes "sync" {
+        role = "pod"
+
+        namespaces {
+          names = ["dangubi"]
+        }
+
+        selectors {
+          role  = "pod"
+          label = "app=sync"
+          field = "spec.nodeName=" + sys.env("NODE_NAME")
+        }
+      }
+
+      discovery.relabel "sync" {
+        targets = discovery.kubernetes.sync.targets
+
+        // 끝난 Pod(Succeeded·Failed)는 빼고, 메트릭 포트(http, 8080)만 남긴다.
+        rule {
+          source_labels = ["__meta_kubernetes_pod_phase"]
+          regex         = "Running"
+          action        = "keep"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_port_name"]
+          regex         = "http"
+          action        = "keep"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "instance"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_node_name"]
+          target_label  = "node"
+        }
+      }
+
+      prometheus.scrape "sync" {
+        targets         = discovery.relabel.sync.output
+        job_name        = "sync"
         scrape_interval = "30s"
         forward_to      = [prometheus.remote_write.default.receiver]
       }
