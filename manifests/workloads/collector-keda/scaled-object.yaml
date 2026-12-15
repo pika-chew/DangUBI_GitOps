@@ -1,0 +1,20 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: collector-sqs
+spec:
+  scaleTargetRef:
+    name: collector
+    envSourceContainerName: dangubi-be-collector
+  minReplicaCount: 2
+  maxReplicaCount: 6
+  triggers:
+    - type: aws-sqs-queue
+      authenticationRef:
+        name: collector-sqs
+      metadata:
+        queueURLFromEnv: COLLECTOR_SQS_QUEUE_URL
+        awsRegion: ap-northeast-2
+        # 대기 중과 처리 중인 메시지를 합산한다. 목표치는 부하를 측정한 뒤 조정한다.
+        queueLength: "5"
+        scaleOnInFlight: "true"
