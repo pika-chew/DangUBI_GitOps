@@ -18,4 +18,5 @@ resources:
 images:
   - name: dangubi-report
     newName: ghcr.io/pika-chew/dangubi-report
-    newTag: "initial"
+    newTag: "37363c0"
+    digest: sha256:469ed4890c2087843739145924c1ec9403f3995cd1f4c5dac3e487a189a14e62
