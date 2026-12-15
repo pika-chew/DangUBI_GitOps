@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: report-config
+# 비밀이 아닌 리포트 설정. 키 이름은 DangUBI_Report README "설정" 표의 환경 변수 이름을 따른다.
+# 표에서 기본값이 있는 항목(IOT_RULE_NAME, LAMBDA_FUNCTION_NAME, FIREHOSE_STREAM_NAME, SQS_QUEUE_NAME,
+# SWIFT_REGION, PROMETHEUS_URL, DB_NAMESPACE, DB_PVC_REGEX)은 기본값을 쓰므로 적지 않는다.
+data:
+  # 계정 정보 없는 libpq 주소. 계정은 report-db-cred(Vault)로 따로 받는다.
+  # report 스키마에 전송 기록을 쓰므로 primary를 가리키는 -rw Service를 쓴다.
+  REPORT_DB_DSN: host=dangubi-postgresql-rw.dangubi-data.svc.cluster.local port=5432 dbname=ubi
+  AWS_REGION: ap-northeast-2
+  # Firehose 원본 버킷. batch-config·collector-config의 값과 같다.
+  S3_SOURCE_BUCKET: ubi-dev-processed-821527508076-ap-northeast-2
