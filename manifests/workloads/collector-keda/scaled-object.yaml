@@ -1,0 +1,20 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: collector-sqs
+spec:
+  scaleTargetRef:
+    name: collector
+    envSourceContainerName: dangubi-be-collector
+  minReplicaCount: 2
+  maxReplicaCount: 6
+  triggers:
+    - type: aws-sqs-queue
+      authenticationRef:
+        name: collector-sqs
+      metadata:
+        queueURLFromEnv: COLLECTOR_SQS_QUEUE_URL
+        awsRegion: ap-northeast-2
+        # Swift 쓰기 실패 후 재시도 대기 중인 메시지로 증설하지 않도록 수신 가능한 메시지만 센다.
+        queueLength: "5"
+        scaleOnInFlight: "false"
