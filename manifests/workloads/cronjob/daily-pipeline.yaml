@@ -48,12 +48,20 @@ spec:
                 name: batch-cloud-cred
             env:
             # JVM 힙을 메모리 limit의 75%로 맞춘다. 없으면 힙이 limit을 넘어 OOMKilled될 수 있다.
-            # DNS 조회 실패를 캐시하지 않는다. 일시적 실패가 캐시되면 그동안 같은 호스트 연결이 계속 실패한다.
+            # DNS 조회 실패를 캐시하지 않는다(batch-jvm-security). 일시적 실패가 캐시되면 그동안 같은 호스트 연결이 계속 실패한다.
             - name: JAVA_TOOL_OPTIONS
-              value: -XX:MaxRAMPercentage=75 -Dsun.net.inetaddr.negative.ttl=0
+              value: -XX:MaxRAMPercentage=75 -Djava.security.properties=/etc/jvm-security/dns.security
+            volumeMounts:
+            - name: jvm-security
+              mountPath: /etc/jvm-security
+              readOnly: true
             resources:
               requests:
                 cpu: 500m
                 memory: 1Gi
               limits:
                 memory: 1Gi
+          volumes:
+          - name: jvm-security
+            configMap:
+              name: batch-jvm-security
