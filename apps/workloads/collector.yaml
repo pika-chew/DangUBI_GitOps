@@ -10,11 +10,23 @@ spec:
   source:
     repoURL: https://github.com/pika-chew/DangUBI_GitOps.git
     targetRevision: main
-    path: manifests/workloads/collector
+    path: manifests/workloads/collector-keda
   destination:
     server: https://kubernetes.default.svc
     namespace: dangubi
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: collector
+      namespace: dangubi
+      jsonPointers:
+        - /spec/replicas
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
+    retry:
+      # KEDA의 CRD나 웹훅이 아직 준비 중이면 다시 동기화한다.
+      limit: 5
+    syncOptions:
+      - RespectIgnoreDifferences=true
