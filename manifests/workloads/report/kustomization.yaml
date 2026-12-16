@@ -10,12 +10,6 @@ resources:
   - db-externalsecret.yaml          # PostgreSQL 계정 (Vault → Secret)
   - cloud-externalsecret.yaml       # AWS 키·Swift·Slack 봇 (Vault → Secret)
   - ghcr-pull-externalsecret.yaml   # GHCR 비공개 이미지 pull 계정 (Vault → Secret)
-  - cronjob.yaml                    # 매일 KST 09:00 실행
 
-# DangUBI_Report의 Jenkins main 빌드가 name이 dangubi-report인 항목을 찾아
-# newTag(커밋 SHA 7자리)를 바꾸고 그 아래에 digest 줄을 쓴다. name과 줄 구성을 바꾸지 않는다.
-# "initial"은 첫 빌드 전 자리표시 값이라 실제 이미지가 없다.
-images:
-  - name: dangubi-report
-    newName: ghcr.io/pika-chew/dangubi-report
-    newTag: "initial"
+# 리포트는 별도 CronJob 없이 cronjob/daily-pipeline.yaml 파드 안에서 돈다.
+# 이미지 태그는 cronjob/kustomization.yaml의 images(dangubi-report)에서 바뀐다.
