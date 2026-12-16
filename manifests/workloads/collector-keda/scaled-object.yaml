@@ -15,6 +15,6 @@ spec:
       metadata:
         queueURLFromEnv: COLLECTOR_SQS_QUEUE_URL
         awsRegion: ap-northeast-2
-        # 대기 중과 처리 중인 메시지를 합산한다. 목표치는 부하를 측정한 뒤 조정한다.
+        # Swift 쓰기 실패 후 재시도 대기 중인 메시지로 증설하지 않도록 수신 가능한 메시지만 센다.
         queueLength: "5"
-        scaleOnInFlight: "true"
+        scaleOnInFlight: "false"
