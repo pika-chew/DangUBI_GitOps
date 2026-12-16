@@ -75,4 +75,5 @@ images:
   # pull Secret(batch-ghcr-pull)은 report-ghcr-pull과 같은 Vault 경로(ubi/ghcr-pull)라 리포트 이미지도 받을 수 있다.
   - name: dangubi-report
     newName: ghcr.io/pika-chew/dangubi-report
-    newTag: "initial"
+    newTag: "bf61a8e"
+    digest: sha256:c86be358953c53b1becb284dd396874722f6fc6463bf1186fa6ca4a989b1d223
