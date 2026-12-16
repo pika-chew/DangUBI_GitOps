@@ -72,3 +72,8 @@ images:
     newName: ghcr.io/pika-chew/dangubi-cronjob
     newTag: "e92c061"
     digest: sha256:1ef75d59065527d6b55eebcfa6bf3b01d153c631711927d094851ac23861e7a2
+  # DangUBI_Report의 Jenkins main 빌드가 이 항목을 같은 방식으로 바꾼다. daily-pipeline 파드의 daily-report 컨테이너가 쓴다.
+  # pull Secret(batch-ghcr-pull)은 report-ghcr-pull과 같은 Vault 경로(ubi/ghcr-pull)라 리포트 이미지도 받을 수 있다.
+  - name: dangubi-report
+    newName: ghcr.io/pika-chew/dangubi-report
+    newTag: "initial"

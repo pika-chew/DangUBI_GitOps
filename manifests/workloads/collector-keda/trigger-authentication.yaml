@@ -1,0 +1,12 @@
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: collector-sqs
+spec:
+  secretTargetRef:
+    - parameter: awsAccessKeyID
+      name: collector-cloud-cred
+      key: AWS_ACCESS_KEY_ID
+    - parameter: awsSecretAccessKey
+      name: collector-cloud-cred
+      key: AWS_SECRET_ACCESS_KEY

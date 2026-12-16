@@ -1,6 +1,7 @@
 # 일일 리포트 설정
 
-DangUBI_Report(매일 KST 09:00 데이터 파이프라인 리포트 → Slack `data-pipeline`)를 띄우기 위한 설정이다.
+DangUBI_Report(daily-pipeline이 끝나면 보내는 데이터 파이프라인 리포트 → Slack `data-pipeline`)를 띄우기 위한 설정이다.
+리포트는 별도 CronJob 없이 `daily-pipeline` Job 파드의 두 번째 컨테이너(`daily-report`)로 돈다. 파이프라인 컨테이너가 끝나면서 종료 코드를 공유 볼륨의 `/signal/exit`에 쓰고, 리포트는 그 파일이 생기면 성공·실패 상관없이 보낸다.
 리포트는 배치 계정을 같이 쓰지 않고 전용 DB 계정 `ubi_report`와 전용 IAM 사용자를 쓴다.
 
 | 위치 | 리소스 | 역할 |
@@ -10,7 +11,8 @@ DangUBI_Report(매일 KST 09:00 데이터 파이프라인 리포트 → Slack `d
 | `manifests/workloads/report/configmap.yaml` | `report-config` | DB 주소, 원본 버킷 |
 | `manifests/workloads/report/db-externalsecret.yaml` | `report-db-cred` | `REPORT_DB_USER`, `REPORT_DB_PASSWORD` (Vault `ubi/report/postgresql`) |
 | `manifests/workloads/report/cloud-externalsecret.yaml` | `report-cloud-cred` | AWS 키, Slack 봇, Swift (Vault `ubi/report/aws`, `ubi/report/slack`, `ubi/batch/swift`) |
-| `manifests/workloads/report/cronjob.yaml` | `daily-report` | 매일 09:00(Asia/Seoul) 실행 |
+| `manifests/workloads/cronjob/daily-pipeline.yaml` | `daily-report` 컨테이너 | daily-pipeline 종료 직후 실행 |
+| `manifests/workloads/cronjob/kustomization.yaml` | images `dangubi-report` | 리포트 이미지 태그·digest |
 
 아래 순서대로 진행한다. 1, 2번은 매니페스트를 `main`에 병합하기 전에 끝낸다.
 
@@ -86,19 +88,28 @@ SQL
 
 ## 5. 이미지와 첫 실행
 
-`kustomization.yaml`의 태그 `"initial"`은 자리표시라 이미지가 없다. DangUBI_Report를 `main`에 병합하면 Jenkins가
-이미지를 GHCR에 올리고 이 파일의 태그·digest를 바꾼다. 그 뒤 09:00을 기다리지 않고 한 번 돌려 본다.
+`cronjob/kustomization.yaml`의 `dangubi-report` 태그 `"initial"`은 자리표시라 이미지가 없다. DangUBI_Report를 `main`에 병합하면
+Jenkins가 이미지를 GHCR에 올리고 이 항목의 태그·digest를 바꾼다. 그 뒤 daily-pipeline을 한 번 돌려 리포트가 오는지 본다.
 
 ```sh
-kubectl -n dangubi create job --from=cronjob/daily-report daily-report-manual-$(date +%s)
-kubectl -n dangubi logs -f job/<위에서 만든 Job 이름>
+J=daily-pipeline-manual-$(date +%s)
+kubectl -n dangubi create job "$J" --from=cronjob/daily-pipeline
+kubectl -n dangubi logs -f job/"$J" -c daily-report
 ```
 
-같은 날짜는 한 번만 보낸다. 다시 보내려면 Job args에 `--force`를 붙인다.
+파이프라인을 다시 돌리지 않고 리포트만 다시 보내려면 리포트 컨테이너만 남겨 띄운다.
+
+```sh
+J=daily-report-manual-$(date +%s)
+kubectl -n dangubi create job "$J" --from=cronjob/daily-pipeline --dry-run=client -o json \
+  | jq '.spec.template.spec.containers |= map(select(.name == "daily-report"))
+        | .spec.template.spec.containers[0].args = ["--date","YYYY-MM-DD","--force"]' \
+  | kubectl apply -f -
+```
 
 ## 되돌리기
 
-1. `dangubi-report` Application을 지운다.
+1. `daily-pipeline.yaml`에서 `daily-report` 컨테이너·`signal` 볼륨·command 래퍼를 빼고, `dangubi-report` Application을 지운다.
 2. Primary에서 `DROP SCHEMA report CASCADE; DROP OWNED BY ubi_report;`를 `ubi` DB에 실행한다.
 3. `managed.roles`의 `ubi_report`를 `ensure: absent`로 바꿔 동기화하면 계정이 삭제된다.
 4. Vault의 `ubi/postgresql/report`, `ubi/report/*`와 policy의 `ubi/data/report/*` 블록을 지운다.

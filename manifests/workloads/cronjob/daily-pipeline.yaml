@@ -1,6 +1,8 @@
 # dailyJob: 어제(KST) 하루치를 reconcile → 복사 대기 → ingest → microtrip 검사 → score → microtrip 삭제
+# 파이프라인이 끝나면(성공·실패 상관없음) 같은 파드의 daily-report 컨테이너가 일일 리포트를 Slack data-pipeline에 보낸다.
+# 정기 실행·수동 실행 모두 리포트가 한 번 온다. 날짜 지정 실행은 리포트도 그 날짜로 간다.
 # 직접 실행: kubectl -n dangubi create job --from=cronjob/daily-pipeline daily-pipeline-manual-$(date +%s)
-# 날짜 지정 실행 (밀린 날짜 적재 등):
+# 날짜 지정 실행 (밀린 날짜 적재 등. 리포트도 그 날짜로 간다):
 #   kubectl -n dangubi create job --from=cronjob/daily-pipeline daily-pipeline-YYYYMMDD --dry-run=client -o yaml \
 #     | kubectl set env --local -f - UBI_BATCH_DAILY_TARGETDATE=YYYY-MM-DD -o yaml | kubectl apply -f -
 apiVersion: batch/v1
@@ -35,8 +37,28 @@ spec:
           # 실패한 파드를 그 자리에서 재시작하지 않고 남겨 둔다(로그 확인용).
           restartPolicy: Never
           containers:
+          # kustomization.yaml 패치가 containers/0에 DB 접속 env를 붙이므로 파이프라인은 첫 번째 컨테이너로 둔다.
           - name: daily-pipeline
             image: dangubi-cronjob
+            # 이미지 ENTRYPOINT(DangUBI_CronJob Dockerfile)와 같은 java 명령을 셸로 감싸,
+            # 끝나면 종료 코드를 /signal/exit에 남긴다. daily-report 컨테이너가 이 파일을 기다린다.
+            # Dockerfile ENTRYPOINT를 바꾸면 여기 java 옵션도 같이 바꾼다.
+            # SIGTERM(activeDeadline, 파드 삭제)은 java로 넘겨 Spring Batch가 정상 종료하게 한다.
+            command:
+            - /bin/sh
+            - -c
+            - |
+              java -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -jar /app/app.jar "$@" &
+              pid=$!
+              trap 'kill -TERM "$pid" 2>/dev/null' TERM INT
+              while :; do
+                wait "$pid"
+                code=$?
+                kill -0 "$pid" 2>/dev/null || break
+              done
+              echo "$code" > /signal/exit.tmp && mv /signal/exit.tmp /signal/exit
+              exit "$code"
+            - daily-pipeline
             args:
             - --spring.batch.job.name=dailyJob
             envFrom:
@@ -51,17 +73,64 @@ spec:
             # DNS 조회 실패를 캐시하지 않는다(batch-jvm-security). 일시적 실패가 캐시되면 그동안 같은 호스트 연결이 계속 실패한다.
             - name: JAVA_TOOL_OPTIONS
               value: -XX:MaxRAMPercentage=75 -Djava.security.properties=/etc/jvm-security/dns.security
-            volumeMounts:
-            - name: jvm-security
-              mountPath: /etc/jvm-security
-              readOnly: true
             resources:
               requests:
                 cpu: 500m
                 memory: 1Gi
               limits:
                 memory: 1Gi
+            volumeMounts:
+            - name: signal
+              mountPath: /signal
+            - name: jvm-security
+              mountPath: /etc/jvm-security
+              readOnly: true
+          # 일일 리포트. /signal/exit가 생길 때까지 기다렸다가 보낸다(이미 보낸 날짜여도 다시 보낸다).
+          # 설정·Secret은 manifests/workloads/report에 있다. image는 kustomization.yaml images의 name과 같은 값이다.
+          - name: daily-report
+            image: dangubi-report
+            args:
+            - --after-pipeline
+            - /signal/exit
+            envFrom:
+            - configMapRef:
+                name: report-config
+            - secretRef:
+                name: report-db-cred
+            - secretRef:
+                name: report-cloud-cred
+            securityContext:
+              # 이미지의 USER 65532와 같다.
+              runAsNonRoot: true
+              runAsUser: 65532
+              runAsGroup: 65532
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: ["ALL"]
+              seccompProfile:
+                type: RuntimeDefault
+            volumeMounts:
+            - name: signal
+              mountPath: /signal
+              readOnly: true
+            # 루트 파일시스템이 읽기 전용이라 라이브러리 임시 파일 자리만 따로 둔다.
+            - name: tmp
+              mountPath: /tmp
+            resources:
+              requests:
+                cpu: 100m
+                memory: 128Mi
+              limits:
+                memory: 256Mi
           volumes:
+          # 파이프라인 종료 코드를 리포트 컨테이너에 넘기는 자리
+          - name: signal
+            emptyDir:
+              sizeLimit: 1Mi
+          - name: tmp
+            emptyDir:
+              sizeLimit: 64Mi
           - name: jvm-security
             configMap:
               name: batch-jvm-security
