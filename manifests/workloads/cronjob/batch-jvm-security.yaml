@@ -1,0 +1,9 @@
+# -Djava.security.properties로 읽히는 JVM 보안 속성 덮어쓰기 파일.
+# DNS 조회 실패를 캐시하지 않는다. 기본 java.security 값 10초는 -D 시스템 속성으로는 바뀌지 않는다.
+apiVersion: v1
+data:
+  dns.security: |
+    networkaddress.cache.negative.ttl=0
+kind: ConfigMap
+metadata:
+  name: batch-jvm-security
