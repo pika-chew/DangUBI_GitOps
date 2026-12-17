@@ -33,14 +33,46 @@ spec:
       # 워커 VM의 시계 읽기 비용은 약 26ns (2026-12-17 pg_test_timing)라 부담이 작다.
       track_io_timing: "on"
       track_wal_io_timing: "on"
+      # --- 복제 연결 timeout (2026-12-17 purge 재현 대응) ---
+      # CNPG 기본값은 둘 다 5s다. purge처럼 standby I/O가 밀리면 walreceiver가 5초 안에 응답하지 못해
+      # primary가 "replication timeout"으로 standby를 끊었다(PG-3 17:00:01, PG-1 17:11:42).
+      # 끊기면 처음부터 다시 따라잡아야 하고, 그동안 슬롯이 primary WAL을 붙잡는다.
+      # 일시적인 I/O 지연으로는 끊지 않도록 30s로 늘린다. 진짜 죽은 standby를 알아채는 시간도 30s로 늘어나지만,
+      # 동기 목록에서 빼는 것은 아래 readiness probe(streaming)가 따로 맡는다.
+      wal_sender_timeout: "30s"
+      wal_receiver_timeout: "30s"
+      # --- 버퍼 (2026-12-17 purge 재현 대응) ---
+      # standby 리플레이(startup)가 dirty 페이지를 직접 내보낼 때마다 minRecoveryPoint를 갱신하며 fsync가 붙는다(추정).
+      # 128MB(기본값)에서는 페이지가 금방 밀려나 이 fsync가 초당 50회 넘게 리플레이 경로에서 났다.
+      # 버퍼를 키우면 한 번의 갱신이 더 많은 페이지를 덮고, bgwriter가 미리 써 두면 startup이 직접 쓰는 일이 준다.
+      # 대신 checkpoint·restartpoint 때 한꺼번에 쓰는 양이 커진다. 배포 뒤 restartpoint 무렵 loop flush 지연이 튀는지 본다.
+      # 파드 메모리(resources)를 같이 4Gi로 올린다(버퍼 1GB = 약 25%, 나머지는 연결·autovacuum·OS 캐시). 바꾸면 인스턴스 재시작(롤링, primary는 switchover)이 필요하다.
+      shared_buffers: "1GB"
+      # bgwriter: 기본값(200ms마다 최대 100페이지, 배수 2.0)을 4배 주기·10배 상한으로 올려 dirty 페이지를 먼저 비운다.
+      # standby에서도 리커버리 중에 돈다.
+      bgwriter_delay: "50ms"
+      bgwriter_lru_maxpages: "1000"
+      bgwriter_lru_multiplier: "4.0"
     synchronous:
       method: any
       number: 1
       # 복제본이 있으면 1대의 WAL 저장을 기다리고, 없으면 비동기로 전환해 쓰기를 계속 받는다.
       # 2026-12-05 장애: required에서 replica 전체 장애가 primary 쓰기 정지로 이어졌다.
+      # 단, "있다"의 기준은 파드 Ready다. 아래 probes.readiness 주석 참고.
       dataDurability: preferred
       # failoverQuorum은 required 전제의 기능이라 preferred와 함께 끈다.
       failoverQuorum: false
+  # preferred는 Ready인 standby만 synchronous_standby_names에 넣는다.
+  # 기본 readiness(pg_isready)는 "소스에 한 번이라도 연결된 적이 있으면" Ready라, 스트리밍이 끊겨도 목록에 남았다.
+  # 2026-12-17 재현: 두 standby 모두 끊겼는데 목록이 ANY 1 (PG-1, PG-3)로 남아 primary 커밋이 SyncRep에서 약 11분 멈췄다.
+  # streaming 전략은 walreceiver가 없으면(pg_stat_wal_receiver 행 없음) 실패하므로 끊긴 standby가 Unready → 목록에서 빠진다.
+  # primary는 항상 통과한다(CNPG 1.30.2 probes/streaming.go).
+  # maximumLag는 두지 않는다. 동기 커밋은 standby flush까지만 기다려 리플레이 지연은 쓰기를 막지 않는데,
+  # 지연으로 Unready가 되면 동기 대상·failover 후보·ro 서비스에서 불필요하게 빠진다.
+  # 끊긴 standby는 기본값(10s × 3회) 약 30초 뒤 Unready가 된다. 그동안 끊긴 standby는 failover 후보에서도 빠진다.
+  probes:
+    readiness:
+      type: streaming
   bootstrap:
     initdb:
       database: ubi
@@ -117,9 +149,11 @@ spec:
       accessModes:
         - ReadWriteOnce
       volumeMode: Filesystem
+  # shared_buffers 1GB + 연결·작업 메모리 여유. 워커 할당 가능 메모리 12.6GiB 중 요청 합계 약 2GiB(2026-12-17)라 4Gi로 올려도 약 5GiB다.
+  # dangubi-data ResourceQuota(requests 40Gi, limits 48Gi) 안이다.
   resources:
     requests:
       cpu: 500m
-      memory: 1Gi
+      memory: 4Gi
     limits:
-      memory: 1Gi
+      memory: 4Gi
