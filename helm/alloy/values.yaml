@@ -8,6 +8,7 @@
 #   - 컨트롤 플레인(API 서버·etcd·scheduler·controller-manager): 컨트롤 플레인 노드의 Alloy가 자기 노드만 scrape
 #   - CoreDNS: 각 Alloy가 자기 노드에 뜬 CoreDNS Pod만 scrape
 #   - Sync: 각 Alloy가 자기 노드에 뜬 Sync Pod의 /metrics(8080)만 scrape
+#   - PostgreSQL(CNPG): 각 Alloy가 자기 노드에 뜬 PG 인스턴스 Pod의 내장 exporter(9187)만 scrape
 #   - Alloy 자기 감시
 #   - Pod 로그: 자기 노드의 /var/log/pods 파일을 읽어 모니터링 VM의 Loki로 push
 
@@ -397,6 +398,64 @@ alloy:
       prometheus.scrape "sync" {
         targets         = discovery.relabel.sync.output
         job_name        = "sync"
+        scrape_interval = "30s"
+        forward_to      = [prometheus.remote_write.default.receiver]
+      }
+
+      // ---------- PostgreSQL (CNPG, 자기 노드의 Pod만) ----------
+      // CNPG 인스턴스 Pod의 내장 exporter(9187). 복제 지연(write·flush·replay), WAL, 체크포인트 등.
+      // Sync와 같은 방식으로 자기 노드에 뜬 Pod만 수집해 Alloy끼리 중복 저장하지 않는다.
+      // primary·standby 역할 라벨은 붙이지 않는다. failover 때 시계열이 끊기므로
+      // 역할은 cnpg_pg_replication_in_recovery(0=primary, 1=standby)로 구분한다.
+      discovery.kubernetes "cnpg" {
+        role = "pod"
+
+        namespaces {
+          names = ["dangubi-data"]
+        }
+
+        selectors {
+          role  = "pod"
+          label = "cnpg.io/cluster=dangubi-postgresql"
+          field = "spec.nodeName=" + sys.env("NODE_NAME")
+        }
+      }
+
+      discovery.relabel "cnpg" {
+        targets = discovery.kubernetes.cnpg.targets
+
+        // 끝난 Pod는 빼고, 메트릭 포트(metrics, 9187)만 남긴다.
+        rule {
+          source_labels = ["__meta_kubernetes_pod_phase"]
+          regex         = "Running"
+          action        = "keep"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_port_name"]
+          regex         = "metrics"
+          action        = "keep"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "instance"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_node_name"]
+          target_label  = "node"
+        }
+      }
+
+      prometheus.scrape "cnpg" {
+        targets         = discovery.relabel.cnpg.output
+        job_name        = "cnpg"
         scrape_interval = "30s"
         forward_to      = [prometheus.remote_write.default.receiver]
       }
