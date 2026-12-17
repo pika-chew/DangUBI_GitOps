@@ -37,6 +37,13 @@ alloy:
           fs_types_exclude     = "^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tmpfs|tracefs)$"
         }
 
+        disk {
+          // 가상 디스크(vda·vdb)와 loop 장치만 수집한다. 기본값은 loop를 빼서 WAL 장치가 안 보인다.
+          // PG 워커(3·4·5)의 loop0 = WAL 로컬 볼륨(/mnt/data/postgresql-wal, buffered).
+          // 번호가 바뀌어도 놓치지 않도록 loop 전체를 넣는다. 현재 워커의 loop 장치는 loop0 하나뿐이다.
+          device_include = "^(vd[a-z]+|loop[0-9]+)$"
+        }
+
         netdev {
           // Calico 가상 인터페이스는 Pod마다 생겨서 제외한다.
           device_exclude = "^(cali.*|vxlan\\.calico|tunl.*|veth.*|lo)$"
@@ -457,7 +464,19 @@ alloy:
         targets         = discovery.relabel.cnpg.output
         job_name        = "cnpg"
         scrape_interval = "30s"
-        forward_to      = [prometheus.remote_write.default.receiver]
+        forward_to      = [prometheus.relabel.cnpg.receiver]
+      }
+
+      // CNPG 기본 쿼리 중 쓰지 않는 것을 버리고 전송한다.
+      prometheus.relabel "cnpg" {
+        forward_to = [prometheus.remote_write.default.receiver]
+
+        //   pg_settings_setting : PG 설정값마다 시계열이 생겨 CNPG 시계열의 약 60%를 차지한다. 설정값이라 거의 변하지 않는다
+        rule {
+          source_labels = ["__name__"]
+          regex         = "cnpg_pg_settings_setting"
+          action        = "drop"
+        }
       }
 
       // ---------- Alloy 자기 감시 ----------
