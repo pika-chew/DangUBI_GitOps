@@ -85,8 +85,12 @@ spec:
           name: dangubi-postgresql-report
   # 내장 exporter(9187)에 사용자 정의 쿼리를 더한다. 기본 쿼리는 그대로 유지된다.
   # K8s Alloy의 cnpg 수집(job="cnpg")이 그대로 가져간다.
+  # cnpg-default-monitoring은 operator가 기본 쿼리용으로 목록 맨 앞에 자동으로 넣는다.
+  # 여기에도 적어 두지 않으면 Argo CD가 계속 OutOfSync로 본다 (2026-12-17 확인).
   monitoring:
     customQueriesConfigMap:
+      - name: cnpg-default-monitoring
+        key: queries
       - name: dangubi-postgresql-monitoring
         key: queries
   affinity:
