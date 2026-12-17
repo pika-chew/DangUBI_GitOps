@@ -1,0 +1,75 @@
+# CNPG 내장 exporter(9187)에 더하는 사용자 정의 쿼리. Cluster의 spec.monitoring.customQueriesConfigMap이 읽는다.
+# 지표 이름은 cnpg_<쿼리 이름>_<열 이름>이다 (예: cnpg_pg_stat_io_fsync_seconds).
+# cnpg.io/reload 라벨이 있으면 내용이 바뀔 때 CNPG가 다시 읽는다.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dangubi-postgresql-monitoring
+  labels:
+    app.kubernetes.io/part-of: dangubi
+    app.kubernetes.io/component: postgresql
+    cnpg.io/reload: ""
+data:
+  queries: |
+    # PG가 직접 잰 I/O 횟수·시간 (PostgreSQL 18 pg_stat_io).
+    # 프로세스 종류(backend_type) × 대상(object: relation, wal)별로 context를 합친다.
+    #   walreceiver / wal      : standby의 WAL 쓰기·fsync → flush_lag 원인
+    #   startup / relation     : 리플레이 중 데이터 페이지 읽기 → replay_lag 원인
+    #   checkpointer / relation: checkpoint·restartpoint의 데이터 쓰기·fsync
+    #   client backend         : 적재 쿼리의 읽기·테이블 확장(extend)
+    # 시간 열은 track_io_timing(relation), track_wal_io_timing(wal)이 켜져 있어야 값이 들어간다.
+    # temp relation은 fsync가 없고 관측 대상이 아니라서 뺀다. primary·standby 모두에서 실행한다.
+    pg_stat_io:
+      query: |
+        SELECT backend_type,
+               object,
+               coalesce(sum(reads), 0)::float8              AS reads,
+               coalesce(sum(read_bytes), 0)::float8         AS read_bytes,
+               coalesce(sum(read_time), 0)::float8 / 1000   AS read_seconds,
+               coalesce(sum(writes), 0)::float8             AS writes,
+               coalesce(sum(write_bytes), 0)::float8        AS write_bytes,
+               coalesce(sum(write_time), 0)::float8 / 1000  AS write_seconds,
+               coalesce(sum(extends), 0)::float8            AS extends,
+               coalesce(sum(extend_time), 0)::float8 / 1000 AS extend_seconds,
+               coalesce(sum(fsyncs), 0)::float8             AS fsyncs,
+               coalesce(sum(fsync_time), 0)::float8 / 1000  AS fsync_seconds
+        FROM pg_stat_io
+        WHERE object <> 'temp relation'
+        GROUP BY backend_type, object
+      metrics:
+        - backend_type:
+            usage: "LABEL"
+            description: "PostgreSQL 프로세스 종류 (walreceiver, startup, checkpointer, client backend 등)"
+        - object:
+            usage: "LABEL"
+            description: "I/O 대상 (relation = 데이터, wal = WAL)"
+        - reads:
+            usage: "COUNTER"
+            description: "읽기 횟수"
+        - read_bytes:
+            usage: "COUNTER"
+            description: "읽은 바이트"
+        - read_seconds:
+            usage: "COUNTER"
+            description: "읽기에 기다린 시간(초)"
+        - writes:
+            usage: "COUNTER"
+            description: "쓰기 횟수"
+        - write_bytes:
+            usage: "COUNTER"
+            description: "쓴 바이트"
+        - write_seconds:
+            usage: "COUNTER"
+            description: "쓰기에 기다린 시간(초)"
+        - extends:
+            usage: "COUNTER"
+            description: "테이블·인덱스 확장 횟수"
+        - extend_seconds:
+            usage: "COUNTER"
+            description: "확장에 기다린 시간(초)"
+        - fsyncs:
+            usage: "COUNTER"
+            description: "fsync 횟수"
+        - fsync_seconds:
+            usage: "COUNTER"
+            description: "fsync에 기다린 시간(초)"
