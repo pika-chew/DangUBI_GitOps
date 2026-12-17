@@ -38,10 +38,11 @@ alloy:
         }
 
         disk {
-          // 가상 디스크(vda·vdb)와 loop 장치만 수집한다. 기본값은 loop를 빼서 WAL 장치가 안 보인다.
+          // 기본 제외 규칙에서 loop만 뺀다. 기본값은 loop를 빼서 WAL 장치가 안 보인다.
           // PG 워커(3·4·5)의 loop0 = WAL 로컬 볼륨(/mnt/data/postgresql-wal, buffered).
-          // 번호가 바뀌어도 놓치지 않도록 loop 전체를 넣는다. 현재 워커의 loop 장치는 loop0 하나뿐이다.
-          device_include = "^(vd[a-z]+|loop[0-9]+)$"
+          // 번호가 바뀌어도 놓치지 않도록 loop 전체를 받는다. 현재 워커의 loop 장치는 loop0 하나뿐이다.
+          // device_include는 쓰지 않는다. Alloy v1.21.3에서 설정은 로드되지만 loop가 계속 걸러졌다 (2026-12-17 확인).
+          device_exclude = "^(ram|fd|(h|s|v|xv)d[a-z]|nvme\\d+n\\d+p)\\d+$"
         }
 
         netdev {
