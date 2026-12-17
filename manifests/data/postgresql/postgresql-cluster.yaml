@@ -45,8 +45,9 @@ spec:
       # standby 리플레이(startup)가 dirty 페이지를 직접 내보낼 때마다 minRecoveryPoint를 갱신하며 fsync가 붙는다(추정).
       # 128MB(기본값)에서는 페이지가 금방 밀려나 이 fsync가 초당 50회 넘게 리플레이 경로에서 났다.
       # 버퍼를 키우면 한 번의 갱신이 더 많은 페이지를 덮고, bgwriter가 미리 써 두면 startup이 직접 쓰는 일이 준다.
-      # 파드 메모리(resources)를 같이 2Gi로 올린다. 바꾸면 인스턴스 재시작(롤링, primary는 switchover)이 필요하다.
-      shared_buffers: "512MB"
+      # 대신 checkpoint·restartpoint 때 한꺼번에 쓰는 양이 커진다. 배포 뒤 restartpoint 무렵 loop flush 지연이 튀는지 본다.
+      # 파드 메모리(resources)를 같이 4Gi로 올린다(버퍼 1GB = 약 25%, 나머지는 연결·autovacuum·OS 캐시). 바꾸면 인스턴스 재시작(롤링, primary는 switchover)이 필요하다.
+      shared_buffers: "1GB"
       # bgwriter: 기본값(200ms마다 최대 100페이지, 배수 2.0)을 4배 주기·10배 상한으로 올려 dirty 페이지를 먼저 비운다.
       # standby에서도 리커버리 중에 돈다.
       bgwriter_delay: "50ms"
@@ -148,11 +149,11 @@ spec:
       accessModes:
         - ReadWriteOnce
       volumeMode: Filesystem
-  # shared_buffers 512MB + 연결·작업 메모리 여유. 워커 할당 가능 메모리 12.6GiB 중 요청 합계 약 2GiB(2026-12-17)라 여유가 있다.
+  # shared_buffers 1GB + 연결·작업 메모리 여유. 워커 할당 가능 메모리 12.6GiB 중 요청 합계 약 2GiB(2026-12-17)라 4Gi로 올려도 약 5GiB다.
   # dangubi-data ResourceQuota(requests 40Gi, limits 48Gi) 안이다.
   resources:
     requests:
       cpu: 500m
-      memory: 2Gi
+      memory: 4Gi
     limits:
-      memory: 2Gi
+      memory: 4Gi
