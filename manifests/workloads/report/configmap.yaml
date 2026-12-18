@@ -4,7 +4,7 @@ metadata:
   name: report-config
 # 비밀이 아닌 리포트 설정. 키 이름은 DangUBI_Report README "설정" 표의 환경 변수 이름을 따른다.
 # 표에서 기본값이 있는 항목(IOT_RULE_NAME, LAMBDA_FUNCTION_NAME, FIREHOSE_STREAM_NAME, SQS_QUEUE_NAME,
-# SWIFT_REGION, PROMETHEUS_URL, DB_NAMESPACE, DB_PVC_REGEX)은 기본값을 쓰므로 적지 않는다.
+# SWIFT_REGION, DB_NAMESPACE, DB_PVC_REGEX)은 기본값을 쓰므로 적지 않는다.
 data:
   # 계정 정보 없는 libpq 주소. 계정은 report-db-cred(Vault)로 따로 받는다.
   # report 스키마에 전송 기록을 쓰므로 primary를 가리키는 -rw Service를 쓴다.
@@ -12,3 +12,6 @@ data:
   AWS_REGION: ap-northeast-2
   # Firehose 원본 버킷. batch-config·collector-config의 값과 같다.
   S3_SOURCE_BUCKET: ubi-dev-processed-821527508076-ap-northeast-2
+  # 모니터링 VM 이중화 VIP(keepalived). 기본값(VM1 172.16.20.20)은 VM1이 죽으면 조회가 실패한다.
+  # 두 VM이 같은 데이터를 받으므로 어느 VM이 VIP를 가져도 결과가 같다. 보안 그룹 sg-obs에서 172.16.10.0/24 → 9090 허용
+  PROMETHEUS_URL: http://172.16.20.25:9090
