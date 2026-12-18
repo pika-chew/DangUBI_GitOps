@@ -506,9 +506,15 @@ alloy:
 
       // ---------- 전송 ----------
       prometheus.remote_write "default" {
+        // 모니터링 VM 두 대(observability-vm, observability-2)에 같은 메트릭을 보낸다.
+        // 주소마다 큐가 따로라 한쪽이 죽어도 다른 쪽은 계속 받고, 죽은 쪽 몫은 WAL에 쌓였다가 다시 보낸다.
+        // 사설 IP. 보안 그룹 sg-obs(두 VM 공통)에서 172.16.10.0/24 → 9090 허용
         endpoint {
-          // 모니터링 VM 사설 IP. 보안 그룹에서 172.16.10.0/24 → 9090 허용
           url = "http://172.16.20.20:9090/api/v1/write"
+        }
+
+        endpoint {
+          url = "http://172.16.20.21:9090/api/v1/write"
         }
 
         external_labels = {
@@ -683,9 +689,14 @@ alloy:
       }
 
       loki.write "default" {
+        // 모니터링 VM 두 대에 같은 로그를 보낸다. 로그는 디스크에 쌓아두지 않아 죽은 쪽 몫은 재시도가 끝나면 버려진다.
+        // 사설 IP. 보안 그룹 sg-obs(두 VM 공통)에서 172.16.10.0/24 → 3100 허용
         endpoint {
-          // 모니터링 VM 사설 IP. 보안 그룹에서 172.16.10.0/24 → 3100 허용
           url = "http://172.16.20.20:3100/loki/api/v1/push"
+        }
+
+        endpoint {
+          url = "http://172.16.20.21:3100/loki/api/v1/push"
         }
 
         external_labels = {
