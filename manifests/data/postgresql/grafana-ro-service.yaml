@@ -10,9 +10,10 @@ spec:
   type: LoadBalancer
   # MetalLB L2는 VIP로 직접 받으므로 NodePort가 필요 없다.
   allocateLoadBalancerNodePorts: false
-  # 모니터링 VM에서 오는 접속만 받는다.
+  # 모니터링 VM 두 대(observability-vm, observability-2)에서 오는 접속만 받는다.
   loadBalancerSourceRanges:
     - 172.16.20.20/32
+    - 172.16.20.21/32
   # 복제본만 고른다. 대시보드 쿼리가 배치가 쓰는 Primary에 부하를 주지 않고, 쓰기도 불가능하다.
   selector:
     cnpg.io/cluster: dangubi-postgresql
