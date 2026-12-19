@@ -3,7 +3,7 @@
 Grafana의 "데이터 파이프라인 정합성" 대시보드가 PostgreSQL 복제본을 읽기 전용으로 조회하기 위한 설정이다.
 
 ```
-Grafana(172.16.20.20) → VIP 172.16.10.203:5432 → PostgreSQL 복제본 (계정 grafana_ro)
+Grafana(모니터링 VM 172.16.20.20, 172.16.20.21) → VIP 172.16.10.203:5432 → PostgreSQL 복제본 (계정 grafana_ro)
 ```
 
 아래 순서대로 진행한다. 1, 2번은 매니페스트를 `main`에 병합하기 전에 끝낸다.
@@ -14,7 +14,8 @@ Argo CD, Query API VIP와 같은 방법이다.
 
 - Neutron에서 `172.16.10.203` 포트를 예약한다. 다른 곳에서 쓰고 있지 않은지 먼저 확인한다.
 - Worker 4대의 포트에 허용 주소 쌍 `172.16.10.203/32`를 등록한다.
-- Worker 보안 그룹에서 `172.16.20.20`이 보내는 TCP 5432를 허용한다.
+- Worker 보안 그룹에서 `172.16.20.20`, `172.16.20.21`이 보내는 TCP 5432를 허용한다.
+- Service의 `loadBalancerSourceRanges`에도 두 주소가 있어야 한다 (`manifests/data/postgresql/grafana-ro-service.yaml`).
 
 ## 2. 비밀번호 등록 (Vault)
 
@@ -54,24 +55,20 @@ SQL
 
 DB를 새로 만들면 이 SQL도 다시 실행한다.
 
-## 5. 데이터 소스 추가 (Grafana Admin)
+## 5. 데이터 소스 등록 (DangUBI_Infra Ansible)
 
-Connections → Data sources → PostgreSQL에서 추가한다.
+데이터 소스는 Grafana 화면에서 추가하지 않고, 모니터링 VM 두 대에 같은 설정을 프로비저닝 파일로 넣는다.
 
-| 항목 | 값 |
-| --- | --- |
-| Host URL | `172.16.10.203:5432` |
-| Database name | `ubi` |
-| Username / Password | 2번에서 등록한 값 |
-| TLS/SSL Mode | `require` |
-| PostgreSQL Version | 선택할 수 있는 가장 높은 버전 |
-| Max open | `5` |
+- 설정: DangUBI_Infra `ansible/roles/monitoring/files/grafana/provisioning/datasources/datasources.yml` (`url`, `database`, `sslmode: require`, `maxOpenConns: 5`)
+- 비밀번호: 2번과 같은 값을 Ansible Vault `group_vars/monitoring/vault.yml`에 넣는다. Grafana는 환경변수로 받는다
+- 반영: `ansible-playbook playbooks/monitoring.yml --ask-vault-pass`
+- 확인: Grafana → Connections → Data sources → `grafana-postgresql-datasource` → Test
 
-저장한 뒤 대시보드 위쪽의 PostgreSQL 항목에서 이 데이터 소스를 고른다.
+uid(`cg64ex4w7yznkb`)를 바꾸면 이 데이터 소스를 쓰는 대시보드와 알림 규칙도 같이 바꿔야 한다.
 
 ## 되돌리기
 
-1. Grafana에서 데이터 소스를 지운다.
+1. DangUBI_Infra 프로비저닝 파일에서 데이터 소스를 지우고 `deleteDatasources`에 이름을 넣어 배포한다. 파일에서 지우기만 하면 Grafana DB에 남는다.
 2. Primary에서 `DROP OWNED BY grafana_ro;`를 `ubi` DB에 실행해 권한을 회수한다.
 3. `managed.roles`의 `ensure`를 `absent`로 바꿔 동기화하면 계정이 삭제된다. 목록에서 항목만 지우면 계정이 DB에 남는다.
 4. 매니페스트를 지운다. `dangubi-metallb`는 자동 삭제가 꺼져 있어 IP 풀은 직접 지운다.
