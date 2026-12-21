@@ -4,11 +4,12 @@ metadata:
   name: dangubi-observability
   namespace: argocd
 spec:
-  description: 클러스터 메트릭 수집기(Alloy, kube-state-metrics) 관리. 백엔드는 K8s 밖 모니터링 VM
+  description: 클러스터 메트릭 수집기(Alloy, kube-state-metrics)와 리소스 조회 UI(Headlamp) 관리. 백엔드는 K8s 밖 모니터링 VM
   sourceRepos:
     - https://github.com/pika-chew/DangUBI_GitOps.git
     - https://prometheus-community.github.io/helm-charts
     - https://grafana.github.io/helm-charts
+    - https://kubernetes-sigs.github.io/headlamp/
   destinations:
     - server: https://kubernetes.default.svc
       namespace: monitoring
