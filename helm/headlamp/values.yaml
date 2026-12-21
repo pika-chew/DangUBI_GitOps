@@ -1,0 +1,120 @@
+# 클러스터 리소스 구성과 연결 관계를 Map View로 보는 웹 UI다. 조회 전용으로 쓴다.
+# 운영망(10.20.0.0/24)에서 http://10.20.0.160:8080 으로 접속한다. 10.20.0.160은 VIP 172.16.10.201의 Floating IP다.
+# 로그인 토큰은 필요할 때 발급한다.
+#   kubectl -n monitoring create token headlamp --duration=8h
+
+replicaCount: 1
+
+# 외부 접속은 아래 extraManifests의 headlamp-lb가 받는다.
+service:
+  type: ClusterIP
+
+config:
+  # OIDC를 쓰지 않으므로 chart가 기본으로 만드는 빈 oidc Secret을 끈다.
+  oidc:
+    secret:
+      create: false
+
+# chart 기본값은 cluster-admin이므로 K8s 기본 조회 권한(view)으로 낮춘다.
+# view에는 Secret 조회가 없어 Secret은 화면에 나오지 않는다.
+clusterRoleBinding:
+  create: true
+  clusterRoleName: view
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 100
+  runAsGroup: 101
+  privileged: false
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true  # /tmp는 chart가 emptyDir로 붙인다.
+  capabilities:
+    drop:
+      - ALL
+  seccompProfile:
+    type: RuntimeDefault
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# 접속용 LoadBalancer Service와, view에 없는 클러스터 단위 리소스·CRD의 조회 권한을 추가한다.
+extraManifests:
+  # chart의 Service는 NodePort 할당을 끌 수 없어 별도로 둔다.
+  - |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      name: headlamp-lb
+      namespace: monitoring
+      labels:
+        app.kubernetes.io/part-of: dangubi
+      annotations:
+        metallb.io/loadBalancerIPs: 172.16.10.201
+        # Argo CD(443)와 VIP를 공유한다. argocd-server-lb의 키와 같아야 한다.
+        metallb.io/allow-shared-ip: ops-ui
+    spec:
+      type: LoadBalancer
+      # MetalLB L2는 VIP로 직접 받으므로 NodePort가 필요 없다.
+      allocateLoadBalancerNodePorts: false
+      selector:
+        app.kubernetes.io/name: headlamp
+        app.kubernetes.io/instance: headlamp
+      ports:
+        - name: http
+          protocol: TCP
+          port: 8080
+          targetPort: http
+  - |
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    metadata:
+      name: headlamp-extra-read
+      labels:
+        app.kubernetes.io/part-of: dangubi
+    rules:
+      - apiGroups: [""]
+        resources: [nodes, persistentvolumes]
+        verbs: [get, list, watch]
+      - apiGroups: [storage.k8s.io]
+        resources: [storageclasses, volumeattachments, csidrivers, csinodes]
+        verbs: [get, list, watch]
+      - apiGroups: [networking.k8s.io]
+        resources: [ingressclasses]
+        verbs: [get, list, watch]
+      - apiGroups: [apiextensions.k8s.io]
+        resources: [customresourcedefinitions]
+        verbs: [get, list, watch]
+      - apiGroups: [metrics.k8s.io]
+        resources: [nodes, pods]
+        verbs: [get, list]
+      - apiGroups: [postgresql.cnpg.io]
+        resources: [clusters, poolers, backups, scheduledbackups]
+        verbs: [get, list, watch]
+      - apiGroups: [argoproj.io]
+        resources: [rollouts, analysisruns, analysistemplates, experiments]
+        verbs: [get, list, watch]
+      - apiGroups: [keda.sh]
+        resources: [scaledobjects, scaledjobs]
+        verbs: [get, list, watch]
+      - apiGroups: [external-secrets.io]
+        resources: [externalsecrets, secretstores, clustersecretstores]
+        verbs: [get, list, watch]
+  - |
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRoleBinding
+    metadata:
+      name: headlamp-extra-read
+      labels:
+        app.kubernetes.io/part-of: dangubi
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: ClusterRole
+      name: headlamp-extra-read
+    subjects:
+      - kind: ServiceAccount
+        name: headlamp
+        namespace: monitoring
