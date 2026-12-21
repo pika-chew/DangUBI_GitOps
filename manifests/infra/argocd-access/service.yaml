@@ -11,6 +11,8 @@ metadata:
   namespace: argocd
   annotations:
     metallb.io/loadBalancerIPs: 172.16.10.201
+    # Headlamp(8080)와 VIP를 공유한다. helm/headlamp/values.yaml의 키와 같아야 한다.
+    metallb.io/allow-shared-ip: ops-ui
 spec:
   type: LoadBalancer
   # MetalLB L2는 VIP로 직접 받으므로 NodePort가 필요 없다. 모든 노드에 우회 경로가 열리지 않게 한다.

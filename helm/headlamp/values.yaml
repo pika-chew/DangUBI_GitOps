@@ -1,11 +1,11 @@
 # 클러스터 리소스 구성과 연결 관계를 Map View로 보는 웹 UI다. 조회 전용으로 쓴다.
-# 외부에 노출하지 않고 port-forward로 접속한다.
-#   kubectl -n monitoring port-forward svc/headlamp 8080:80
+# 운영망(10.20.0.0/24)에서 http://10.20.0.160:8080 으로 접속한다. 10.20.0.160은 VIP 172.16.10.201의 Floating IP다.
 # 로그인 토큰은 필요할 때 발급한다.
 #   kubectl -n monitoring create token headlamp --duration=8h
 
 replicaCount: 1
 
+# 외부 접속은 아래 extraManifests의 headlamp-lb가 받는다.
 service:
   type: ClusterIP
 
@@ -41,8 +41,33 @@ resources:
   limits:
     memory: 512Mi
 
-# view에 없는 클러스터 단위 리소스와 CRD의 조회 권한을 추가한다.
+# 접속용 LoadBalancer Service와, view에 없는 클러스터 단위 리소스·CRD의 조회 권한을 추가한다.
 extraManifests:
+  # chart의 Service는 NodePort 할당을 끌 수 없어 별도로 둔다.
+  - |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      name: headlamp-lb
+      namespace: monitoring
+      labels:
+        app.kubernetes.io/part-of: dangubi
+      annotations:
+        metallb.io/loadBalancerIPs: 172.16.10.201
+        # Argo CD(443)와 VIP를 공유한다. argocd-server-lb의 키와 같아야 한다.
+        metallb.io/allow-shared-ip: ops-ui
+    spec:
+      type: LoadBalancer
+      # MetalLB L2는 VIP로 직접 받으므로 NodePort가 필요 없다.
+      allocateLoadBalancerNodePorts: false
+      selector:
+        app.kubernetes.io/name: headlamp
+        app.kubernetes.io/instance: headlamp
+      ports:
+        - name: http
+          protocol: TCP
+          port: 8080
+          targetPort: http
   - |
     apiVersion: rbac.authorization.k8s.io/v1
     kind: ClusterRole
